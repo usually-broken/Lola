@@ -21,9 +21,12 @@ main.go        boots the tree
 
 1. Copy any folder in `plugins/` to a new name.
 2. Edit its manifest.
-3. Implement `Setup()` and `Teardown()`.
+3. Implement two methods: `Name()` and `Setup()`. `Setup` returns the plugin's
+   teardown, which the registry calls when the plugin leaves the tree.
 
 That's the whole process. If you can do those three steps, you can extend the harness.
+
+`plugins/greet/` is a complete, working example — read that folder first.
 
 ## Status
 
