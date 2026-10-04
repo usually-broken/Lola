@@ -1,0 +1,18 @@
+# Build artifacts
+/lola
+/lola.exe
+*.test
+*.out
+
+# Editor and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local configuration and secrets — never commit these
+.env
+.env.*
+*.local.yaml
+secrets/
+credentials/
