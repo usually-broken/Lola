@@ -1,0 +1,75 @@
+// Package writefile is the write_file tool plugin. It writes text to a file on
+// disk.
+package writefile
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/usually-broken/lola/core/tools"
+)
+
+// Plugin is the write_file tool, mounted into the tree like any other plugin.
+type Plugin struct {
+	registry *tools.Registry
+}
+
+// New returns the plugin wired to a tool registry.
+func New(reg *tools.Registry) *Plugin { return &Plugin{registry: reg} }
+
+// Name identifies this plugin.
+func (p *Plugin) Name() string { return "write_file" }
+
+// Setup registers the tool and returns its teardown.
+func (p *Plugin) Setup() (func() error, error) {
+	return p.registry.Register(p)
+}
+
+// Description tells the model what this tool does.
+func (p *Plugin) Description() string {
+	return "Write text to a file on disk, creating parent directories as needed."
+}
+
+// Schema is the JSON Schema of the tool's arguments.
+func (p *Plugin) Schema() json.RawMessage {
+	return json.RawMessage(`{
+		"type": "object",
+		"properties": {
+			"path": {"type": "string", "description": "Absolute or relative path to the file."},
+			"content": {"type": "string", "description": "The text to write."}
+		},
+		"required": ["path", "content"]
+	}`)
+}
+
+type args struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// Run writes the file and returns a short acknowledgement.
+func (p *Plugin) Run(_ context.Context, raw json.RawMessage) (string, error) {
+	var a args
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return "", fmt.Errorf("write_file: bad arguments: %w", err)
+	}
+	if a.Path == "" {
+		return "", fmt.Errorf("write_file: path is required")
+	}
+
+	if dir := filepath.Dir(a.Path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", fmt.Errorf("write_file: create parent directory: %w", err)
+		}
+	}
+	if err := os.WriteFile(a.Path, []byte(a.Content), 0o644); err != nil {
+		return "", fmt.Errorf("write_file: %w", err)
+	}
+
+	return fmt.Sprintf("wrote %d bytes to %s", len(a.Content), a.Path), nil
+}
+
+var _ tools.Tool = (*Plugin)(nil)

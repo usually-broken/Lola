@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -9,8 +10,12 @@ import (
 	"time"
 
 	"github.com/usually-broken/lola/core/llm"
+	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/plugins/greet"
 	"github.com/usually-broken/lola/plugins/openai"
+	"github.com/usually-broken/lola/plugins/readfile"
+	"github.com/usually-broken/lola/plugins/runshell"
+	"github.com/usually-broken/lola/plugins/writefile"
 	"github.com/usually-broken/lola/registry"
 )
 
@@ -18,9 +23,14 @@ func main() {
 	prompt := flag.String("prompt", "", "ask the model one question and print the reply")
 	model := flag.String("model", "gemma4:cloud", "model to send the prompt to")
 	baseURL := flag.String("base-url", "", "OpenAI-compatible endpoint (default: local Ollama)")
+	toolName := flag.String("tool", "", "run one tool by name instead of calling a model")
+	toolArgs := flag.String("tool-args", "{}", "JSON arguments for -tool")
+	listTools := flag.Bool("tools", false, "list the registered tools and exit")
 	flag.Parse()
 
 	fmt.Println("Lola: an agent harness where everything is a plugin.")
+
+	toolRegistry := tools.New()
 
 	r := registry.New()
 
@@ -28,6 +38,9 @@ func main() {
 	// line, not editing the core.
 	if err := r.Mount(
 		&greet.Plugin{},
+		readfile.New(toolRegistry),
+		writefile.New(toolRegistry),
+		runshell.New(toolRegistry),
 	); err != nil {
 		log.Fatalf("failed to mount tree: %v", err)
 	}
@@ -38,6 +51,23 @@ func main() {
 	}()
 
 	fmt.Println("mounted:", strings.Join(r.Names(), ", "))
+
+	if *listTools {
+		for _, t := range toolRegistry.Names() {
+			tool, _ := toolRegistry.Get(t)
+			fmt.Printf("  %-12s %s\n", t, tool.Description())
+		}
+		return
+	}
+
+	if *toolName != "" {
+		out, err := toolRegistry.Run(context.Background(), *toolName, json.RawMessage(*toolArgs))
+		if err != nil {
+			log.Fatalf("tool call failed: %v", err)
+		}
+		fmt.Println(out)
+		return
+	}
 
 	if *prompt == "" {
 		return
