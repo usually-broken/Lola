@@ -76,12 +76,35 @@ func (r *Registry) Get(name string) (Tool, bool) {
 }
 
 // Run executes the named tool with the given arguments.
+//
+// Arguments are normalised first: some providers return them as a JSON string
+// containing JSON rather than as a JSON object, and every tool should see the
+// object either way.
 func (r *Registry) Run(ctx context.Context, name string, args json.RawMessage) (string, error) {
 	t, ok := r.Get(name)
 	if !ok {
 		return "", fmt.Errorf("%w: %s", ErrUnknownTool, name)
 	}
-	return t.Run(ctx, args)
+	return t.Run(ctx, unwrapArgs(args))
+}
+
+// unwrapArgs turns a JSON string that contains JSON into that JSON. A model
+// given a tool schema will usually send an object, but some providers pass the
+// arguments through as a quoted string; both should reach the tool as the
+// object the tool declared.
+func unwrapArgs(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return json.RawMessage("{}")
+	}
+
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return raw // already an object, or not a string
+	}
+	if s == "" {
+		return json.RawMessage("{}")
+	}
+	return json.RawMessage(s)
 }
 
 // Names returns the registered tool names, sorted.

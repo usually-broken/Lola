@@ -88,6 +88,36 @@ func TestNamesAreSorted(t *testing.T) {
 	}
 }
 
+func TestRunUnwrapsStringEncodedArguments(t *testing.T) {
+	// Some providers return tool arguments as a JSON string containing JSON
+	// rather than as an object. The registry must hand the tool the object.
+	r := New()
+	var seen string
+
+	tool := &captureTool{seen: &seen}
+	if _, err := r.Register(tool); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	if _, err := r.Run(context.Background(), "capture", json.RawMessage(`"{\"path\":\"x\"}"`)); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if seen != `{"path":"x"}` {
+		t.Fatalf("tool saw %q, want the unwrapped object", seen)
+	}
+}
+
+// captureTool records the raw arguments it was handed.
+type captureTool struct{ seen *string }
+
+func (c *captureTool) Name() string            { return "capture" }
+func (c *captureTool) Description() string     { return "captures its arguments" }
+func (c *captureTool) Schema() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
+func (c *captureTool) Run(_ context.Context, args json.RawMessage) (string, error) {
+	*c.seen = string(args)
+	return "ok", nil
+}
+
 func TestRegistryIsSafeForConcurrentUse(t *testing.T) {
 	r := New()
 	done := make(chan struct{})

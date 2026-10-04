@@ -62,29 +62,95 @@ func New(opts Options) *Provider {
 // Name identifies this provider.
 func (p *Provider) Name() string { return "openai" }
 
+// --- wire types -----------------------------------------------------------
+
+type wireFunction struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments,omitempty"`
+}
+
+type wireToolCall struct {
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Function wireFunction `json:"function"`
+}
+
+type wireMessage struct {
+	Role       string         `json:"role"`
+	Content    string         `json:"content,omitempty"`
+	ToolCalls  []wireToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string         `json:"tool_call_id,omitempty"`
+}
+
+type wireTool struct {
+	Type     string `json:"type"`
+	Function struct {
+		Name        string          `json:"name"`
+		Description string          `json:"description"`
+		Parameters  json.RawMessage `json:"parameters"`
+	} `json:"function"`
+}
+
 type chatRequest struct {
 	Model       string        `json:"model"`
-	Messages    []llm.Message `json:"messages"`
+	Messages    []wireMessage `json:"messages"`
+	Tools       []wireTool    `json:"tools,omitempty"`
 	Temperature *float64      `json:"temperature,omitempty"`
 	Stream      bool          `json:"stream"`
 }
 
 type chatResponse struct {
 	Choices []struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
+		Message wireMessage `json:"message"`
 	} `json:"choices"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
 
+// --- conversion -----------------------------------------------------------
+
+func toWireMessages(msgs []llm.Message) []wireMessage {
+	out := make([]wireMessage, 0, len(msgs))
+	for _, m := range msgs {
+		wm := wireMessage{
+			Role:       string(m.Role),
+			Content:    m.Content,
+			ToolCallID: m.ToolCallID,
+		}
+		for _, tc := range m.ToolCalls {
+			wm.ToolCalls = append(wm.ToolCalls, wireToolCall{
+				ID:       tc.ID,
+				Type:     "function",
+				Function: wireFunction{Name: tc.Name, Arguments: tc.Arguments},
+			})
+		}
+		out = append(out, wm)
+	}
+	return out
+}
+
+func toWireTools(defs []llm.ToolDef) []wireTool {
+	out := make([]wireTool, 0, len(defs))
+	for _, d := range defs {
+		var wt wireTool
+		wt.Type = "function"
+		wt.Function.Name = d.Name
+		wt.Function.Description = d.Description
+		wt.Function.Parameters = d.Schema
+		out = append(out, wt)
+	}
+	return out
+}
+
+// --- the seam -------------------------------------------------------------
+
 // Complete sends the conversation to the endpoint and returns the reply.
 func (p *Provider) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
 	body, err := json.Marshal(chatRequest{
 		Model:       req.Model,
-		Messages:    req.Messages,
+		Messages:    toWireMessages(req.Messages),
+		Tools:       toWireTools(req.Tools),
 		Temperature: req.Temperature,
 	})
 	if err != nil {
@@ -123,5 +189,18 @@ func (p *Provider) Complete(ctx context.Context, req llm.Request) (llm.Response,
 		return llm.Response{}, fmt.Errorf("openai: response contained no choices")
 	}
 
-	return llm.Response{Content: parsed.Choices[0].Message.Content}, nil
+	msg := parsed.Choices[0].Message
+	resp := llm.Response{Content: msg.Content}
+	for _, tc := range msg.ToolCalls {
+		args := tc.Function.Arguments
+		if len(args) == 0 {
+			args = json.RawMessage("{}")
+		}
+		resp.ToolCalls = append(resp.ToolCalls, llm.ToolCall{
+			ID:        tc.ID,
+			Name:      tc.Function.Name,
+			Arguments: args,
+		})
+	}
+	return resp, nil
 }
