@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/plugins/greet"
@@ -20,12 +21,14 @@ import (
 )
 
 func main() {
+	task := flag.String("task", "", "give the agent a task and run it to completion")
 	prompt := flag.String("prompt", "", "ask the model one question and print the reply")
-	model := flag.String("model", "gemma4:cloud", "model to send the prompt to")
+	model := flag.String("model", "gemma4:cloud", "model to use")
 	baseURL := flag.String("base-url", "", "OpenAI-compatible endpoint (default: local Ollama)")
 	toolName := flag.String("tool", "", "run one tool by name instead of calling a model")
 	toolArgs := flag.String("tool-args", "{}", "JSON arguments for -tool")
 	listTools := flag.Bool("tools", false, "list the registered tools and exit")
+	debug := flag.Bool("debug", false, "print the full conversation after an agent run")
 	flag.Parse()
 
 	fmt.Println("Lola: an agent harness where everything is a plugin.")
@@ -69,7 +72,7 @@ func main() {
 		return
 	}
 
-	if *prompt == "" {
+	if *prompt == "" && *task == "" {
 		return
 	}
 
@@ -77,18 +80,45 @@ func main() {
 	// adapter behind it.
 	provider := openai.New(openai.Options{BaseURL: *baseURL})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	resp, err := provider.Complete(ctx, llm.Request{
-		Model: *model,
-		Messages: []llm.Message{
-			{Role: llm.RoleUser, Content: *prompt},
-		},
-	})
-	if err != nil {
-		log.Fatalf("model call failed: %v", err)
+	if *prompt != "" {
+		resp, err := provider.Complete(ctx, llm.Request{
+			Model:    *model,
+			Messages: []llm.Message{{Role: llm.RoleUser, Content: *prompt}},
+		})
+		if err != nil {
+			log.Fatalf("model call failed: %v", err)
+		}
+		fmt.Println(resp.Content)
+		return
 	}
 
-	fmt.Println(resp.Content)
+	// The agent loop, driven against the same two seams.
+	loop := agent.New(agent.Options{Provider: provider, Tools: toolRegistry})
+	loop.OnStep = func(step int, msg llm.Message) {
+		if len(msg.ToolCalls) == 0 {
+			fmt.Printf("  step %d: model answered\n", step)
+			return
+		}
+		for _, call := range msg.ToolCalls {
+			fmt.Printf("  step %d: calls %s %s\n", step, call.Name, string(call.Arguments))
+		}
+	}
+
+	res, err := loop.Run(ctx, *model, *task)
+	if err != nil {
+		log.Fatalf("agent run failed: %v", err)
+	}
+
+	if *debug {
+		for i, m := range res.Messages {
+			b, _ := json.Marshal(m)
+			fmt.Printf("  [%d] %s\n", i, string(b))
+		}
+	}
+
+	fmt.Printf("finished in %d step(s)\n", res.Steps)
+	fmt.Println(res.Content)
 }
