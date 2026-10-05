@@ -76,6 +76,20 @@ Follow up in the same conversation, so the agent remembers what was said:
 
 `--then` can be repeated, and each one continues the same conversation.
 
+Sessions are saved to a `sessions/` folder beside the config, one readable JSON
+file each. List them, then resume one to carry on where it left off:
+
+```sh
+./lola --sessions
+./lola --resume <id> --task "Where were we?"
+```
+
+Start fresh at any time:
+
+```sh
+./lola --new --task "Something unrelated"
+```
+
 See exactly what the model saw, after a run:
 
 ```sh
@@ -92,6 +106,9 @@ See exactly what the model saw, after a run:
 | `--model` | Which model to use (default `gemma4:cloud`) |
 | `--base-url` | Point at a different OpenAI-compatible endpoint |
 | `--config` | Which plugin config to load (default `lola.yaml`) |
+| `--sessions` | List saved sessions and exit |
+| `--resume` | Resume a saved session by id |
+| `--new` | Start a new session |
 | `--tools` | List the registered tools and exit |
 | `--plugins` | List every plugin available to mount and exit |
 | `--tool` / `--tool-args` | Run a single tool directly |
@@ -154,9 +171,10 @@ go test ./...
 ## Status
 
 The core works: the agent loop, the model seam, the tool registry, and the
-config-driven tree. You can give it a task and watch it use tools to answer, and
-a conversation carries across tasks so the agent remembers what was said.
+config-driven tree. You can give it a task and watch it use tools to answer, a
+conversation carries across tasks so the agent remembers what was said, and
+sessions save to disk so a conversation can be resumed later.
 
 Next up is a terminal frontend. A first attempt was reverted: its full-screen
-mode had no scrollback, and each task ran as a fresh conversation with no
-history. The history half is now fixed; the scrollback half still needs doing.
+mode had no scrollback. The other thing it got wrong — no conversation history —
+is now fixed, in the loop and on disk.

@@ -6,12 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/session"
 	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/plugins/agentloop"
 	"github.com/usually-broken/lola/plugins/openai"
@@ -37,6 +39,9 @@ func main() {
 
 	var thens repeatableFlag
 	flag.Var(&thens, "then", "a follow-up task in the same conversation (repeatable)")
+	resumeID := flag.String("resume", "", "resume a saved session by id")
+	listSessions := flag.Bool("sessions", false, "list saved sessions and exit")
+	newSession := flag.Bool("new", false, "start a new session (the default)")
 	flag.Parse()
 
 	fmt.Println("Lola: an agent harness where everything is a plugin.")
@@ -85,7 +90,7 @@ func main() {
 		return
 	}
 
-	if *prompt == "" && *task == "" {
+	if *prompt == "" && *task == "" && !*listSessions {
 		return
 	}
 
@@ -116,6 +121,41 @@ func main() {
 	loop, err := agentFromTree(tree)
 	if err != nil {
 		log.Fatalf("%v", err)
+	}
+
+	// Session handling: list, resume, or start fresh.
+	if *listSessions {
+		store := session.NewStore(sessionsDir(*configPath))
+		list, err := store.List()
+		if err != nil {
+			log.Fatalf("%v", err)
+		}
+		if len(list) == 0 {
+			fmt.Println("no saved sessions")
+			return
+		}
+		for _, s := range list {
+			flags := ""
+			if s.Pinned {
+				flags += " [pinned]"
+			}
+			if s.Archived {
+				flags += " [archived]"
+			}
+			fmt.Printf("  %s  %-40s %d messages%s\n", s.ID, s.Title, len(s.Messages), flags)
+		}
+		return
+	}
+
+	if *resumeID != "" {
+		if err := loop.Resume(*resumeID); err != nil {
+			log.Fatalf("resume %s: %v", *resumeID, err)
+		}
+		fmt.Printf("resumed session %s\n", *resumeID)
+	}
+
+	if *newSession {
+		loop.Reset()
 	}
 
 	// Watch it work, when it's our default loop.
@@ -169,6 +209,16 @@ func (r *repeatableFlag) String() string { return strings.Join(*r, ", ") }
 func (r *repeatableFlag) Set(v string) error {
 	*r = append(*r, v)
 	return nil
+}
+
+// sessionsDir is where sessions live: a sessions/ folder beside the config, so
+// a session sits next to the tree it belongs to.
+func sessionsDir(configPath string) string {
+	dir := filepath.Dir(configPath)
+	if dir == "" || dir == "." {
+		return session.DefaultDir
+	}
+	return filepath.Join(dir, session.DefaultDir)
 }
 
 // modelProvider pulls the model adapter out of the mounted tree. If the tree

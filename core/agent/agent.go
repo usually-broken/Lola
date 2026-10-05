@@ -45,6 +45,10 @@ type Agent interface {
 
 	// Reset starts a new conversation, discarding the history.
 	Reset()
+
+	// Resume loads a saved session by id, replacing the current conversation.
+	// A loop with no session store returns an error.
+	Resume(id string) error
 }
 
 // Conversation carries the messages of a session across runs, so a follow-up

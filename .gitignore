@@ -16,3 +16,6 @@
 *.local.yaml
 secrets/
 credentials/
+
+# Saved sessions are local state, not source
+sessions/
