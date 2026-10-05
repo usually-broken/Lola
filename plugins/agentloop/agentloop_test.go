@@ -1,0 +1,159 @@
+package agentloop
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/usually-broken/lola/core/agent"
+	"github.com/usually-broken/lola/core/llm"
+	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/tools"
+)
+
+// scriptedProvider replays a fixed list of responses, one per Complete call.
+type scriptedProvider struct {
+	responses []llm.Response
+	calls     int
+	lastReq   llm.Request
+	repeat    bool
+}
+
+func (s *scriptedProvider) Name() string { return "scripted" }
+
+func (s *scriptedProvider) Complete(_ context.Context, req llm.Request) (llm.Response, error) {
+	s.lastReq = req
+	if s.calls >= len(s.responses) {
+		if s.repeat && len(s.responses) > 0 {
+			return s.responses[len(s.responses)-1], nil
+		}
+		return llm.Response{Content: "done"}, nil
+	}
+	resp := s.responses[s.calls]
+	s.calls++
+	return resp, nil
+}
+
+type echoTool struct{ out string }
+
+func (e *echoTool) Name() string            { return "echo" }
+func (e *echoTool) Description() string     { return "echoes" }
+func (e *echoTool) Schema() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
+func (e *echoTool) Run(context.Context, json.RawMessage) (string, error) {
+	return e.out, nil
+}
+
+func newLoop(t *testing.T, tools *tools.Registry) *Plugin {
+	t.Helper()
+	p, err := plugin.Build("agent_loop", plugin.Deps{Tools: tools})
+	if err != nil {
+		t.Fatalf("build agent_loop: %v", err)
+	}
+	return p.(*Plugin)
+}
+
+func TestRunFinishesWhenModelAnswersWithoutTool(t *testing.T) {
+	p := &scriptedProvider{responses: []llm.Response{{Content: "all done"}}}
+	loop := newLoop(t, tools.New())
+
+	res, err := loop.Run(context.Background(), p, "m", "do nothing")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Content != "all done" || res.Steps != 1 {
+		t.Fatalf("got %q in %d steps, want %q in 1", res.Content, res.Steps, "all done")
+	}
+}
+
+func TestRunExecutesToolThenFinishes(t *testing.T) {
+	p := &scriptedProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{{ID: "call-1", Name: "echo", Arguments: json.RawMessage(`{}`)}}},
+		{Content: "finished"},
+	}}
+	reg := tools.New()
+	if _, err := reg.Register(&echoTool{out: "tool ran"}); err != nil {
+		t.Fatal(err)
+	}
+	loop := newLoop(t, reg)
+
+	res, err := loop.Run(context.Background(), p, "m", "use the tool")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Steps != 2 {
+		t.Fatalf("steps = %d, want 2", res.Steps)
+	}
+	var found bool
+	for _, m := range res.Messages {
+		if m.Role == llm.RoleTool && m.ToolCallID == "call-1" && m.Content == "tool ran" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("tool result not in conversation: %+v", res.Messages)
+	}
+}
+
+func TestRunAdvertisesRegisteredTools(t *testing.T) {
+	p := &scriptedProvider{responses: []llm.Response{{Content: "ok"}}}
+	reg := tools.New()
+	if _, err := reg.Register(&echoTool{}); err != nil {
+		t.Fatal(err)
+	}
+	loop := newLoop(t, reg)
+
+	if _, err := loop.Run(context.Background(), p, "m", "hi"); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(p.lastReq.Tools) != 1 || p.lastReq.Tools[0].Name != "echo" {
+		t.Fatalf("tools advertised = %+v, want [echo]", p.lastReq.Tools)
+	}
+}
+
+func TestRunReportsToolErrorsToTheModel(t *testing.T) {
+	p := &scriptedProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{{ID: "c", Name: "missing", Arguments: json.RawMessage(`{}`)}}},
+		{Content: "recovered"},
+	}}
+	loop := newLoop(t, tools.New())
+
+	res, err := loop.Run(context.Background(), p, "m", "call a tool that does not exist")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var reported bool
+	for _, m := range res.Messages {
+		if m.Role == llm.RoleTool && strings.HasPrefix(m.Content, "error:") {
+			reported = true
+		}
+	}
+	if !reported {
+		t.Fatalf("tool error not reported: %+v", res.Messages)
+	}
+}
+
+func TestRunStopsAtMaxSteps(t *testing.T) {
+	p := &scriptedProvider{
+		responses: []llm.Response{
+			{ToolCalls: []llm.ToolCall{{ID: "c", Name: "echo", Arguments: json.RawMessage(`{}`)}}},
+		},
+		repeat: true,
+	}
+	reg := tools.New()
+	if _, err := reg.Register(&echoTool{}); err != nil {
+		t.Fatal(err)
+	}
+	loop := newLoop(t, reg)
+	loop.maxSteps = 3
+
+	_, err := loop.Run(context.Background(), p, "m", "loop forever")
+	if !errors.Is(err, agent.ErrMaxSteps) {
+		t.Fatalf("err = %v, want ErrMaxSteps", err)
+	}
+}
+
+func TestLoopSatisfiesSeam(t *testing.T) {
+	var _ agent.Agent = newLoop(t, tools.New())
+}

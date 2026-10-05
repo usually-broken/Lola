@@ -9,6 +9,7 @@ package all
 
 import (
 	// The catalog. Keep sorted.
+	_ "github.com/usually-broken/lola/plugins/agentloop"
 	_ "github.com/usually-broken/lola/plugins/greet"
 	_ "github.com/usually-broken/lola/plugins/openai"
 	_ "github.com/usually-broken/lola/plugins/readfile"

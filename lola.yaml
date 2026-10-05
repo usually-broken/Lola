@@ -2,10 +2,14 @@
 #
 # Add a plugin by adding its name here. Remove one by deleting its line.
 # The name must match a plugin registered in the code.
+#
+# agent_loop drives a task to completion. It is a plugin, so a different loop
+# can replace it.
 
 plugins:
   - greet
   - openai
+  - agent_loop
   - read_file
   - write_file
   - run_shell
