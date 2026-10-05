@@ -7,10 +7,10 @@ package config
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/home"
 	"github.com/usually-broken/lola/core/plugin"
 )
 
@@ -33,10 +33,11 @@ func Load(path string) (*Config, error) {
 }
 
 // LoadResolved loads the config, searching sensible places when path is the
-// default name and the current directory has no such file:
+// default name and the file is not found where asked:
 //
 //  1. the path as given (so ./lola.yaml wins if you are in the repo)
-//  2. next to the running binary (so an installed `lola` finds its config)
+//  2. the Lola home directory (default ~/.lola), so an installed lola finds
+//     the config that lives with it
 //
 // An explicit path that does not exist is an error, not a search.
 func LoadResolved(path string) (*Config, error) {
@@ -45,15 +46,12 @@ func LoadResolved(path string) (*Config, error) {
 	}
 
 	if path == DefaultPath {
-		if exe, err := os.Executable(); err == nil {
-			beside := filepath.Join(filepath.Dir(exe), DefaultPath)
-			if data, err := os.ReadFile(beside); err == nil {
-				return Parse(data)
-			}
+		if data, err := os.ReadFile(home.ConfigPath()); err == nil {
+			return Parse(data)
 		}
 	}
 
-	return nil, fmt.Errorf("config: read %s: no such file (looked in the current directory and beside the binary)", path)
+	return nil, fmt.Errorf("config: read %s: no such file (looked in the current directory and in %s)", path, home.Dir())
 }
 
 // Parse reads a Config from raw YAML.

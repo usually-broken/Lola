@@ -12,11 +12,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/session"
 	"github.com/usually-broken/lola/core/tools"
 )
 
@@ -25,7 +27,7 @@ const DefaultMaxSteps = 20
 
 func init() {
 	plugin.Register("agent_loop", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{tools: d.Tools}, nil
+		return &Plugin{tools: d.Tools, store: session.NewStore("")}, nil
 	})
 }
 
@@ -34,6 +36,12 @@ type Plugin struct {
 	tools    *tools.Registry
 	maxSteps int
 	conv     agent.Conversation
+
+	// store persists the conversation. When nil, the loop runs in memory only.
+	store *session.Store
+
+	// sess is the session being written to, created on the first save.
+	sess *session.Session
 
 	// OnStep, if set, is called after each model call with that step's
 	// assistant message, so a caller can watch the loop work.
@@ -67,8 +75,56 @@ func (p *Plugin) toolDefs() []llm.ToolDef {
 // History returns the conversation so far.
 func (p *Plugin) History() []llm.Message { return p.conv.Messages() }
 
-// Reset starts a new conversation.
-func (p *Plugin) Reset() { p.conv.Reset() }
+// Reset starts a new conversation. The previous session stays on disk.
+func (p *Plugin) Reset() {
+	p.conv.Reset()
+	p.sess = nil
+}
+
+// SessionID returns the ID of the session being written, empty until the first
+// save. Useful for a frontend that shows which session is live.
+func (p *Plugin) SessionID() string {
+	if p.sess == nil {
+		return ""
+	}
+	return p.sess.ID
+}
+
+// Resume loads a saved session into this loop, so the conversation continues
+// where it left off. It replaces whatever is currently in memory.
+func (p *Plugin) Resume(id string) error {
+	if p.store == nil {
+		return fmt.Errorf("agent: no session store configured")
+	}
+	sess, err := p.store.Load(id)
+	if err != nil {
+		return err
+	}
+	p.sess = sess
+	p.conv.Reset()
+	p.conv.Append(sess.Messages...)
+	return nil
+}
+
+// persist writes the current conversation to the session store, creating the
+// session on first use. A loop with no store is not persisted, and that is not
+// an error — it just means this loop keeps its memory in memory.
+func (p *Plugin) persist(title string) {
+	if p.store == nil {
+		return
+	}
+	if p.sess == nil {
+		p.sess = &session.Session{}
+	}
+	p.sess.Messages = p.conv.Messages()
+	if p.sess.Title == "" {
+		p.sess.Title = title
+	}
+	// A failed save must not lose the conversation in memory, so the error is
+	// surfaced to the caller only via the session id staying empty. Saving is
+	// best-effort by design.
+	_ = p.store.Save(p.sess)
+}
 
 // Run drives one task to completion.
 //
@@ -120,6 +176,7 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 
 		// No tool calls means the model is done.
 		if len(resp.ToolCalls) == 0 {
+			p.persist(title(task))
 			return agent.Result{Content: resp.Content, Messages: p.conv.Messages(), Steps: step}, nil
 		}
 
@@ -132,7 +189,17 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 		}
 	}
 
+	p.persist(title(task))
 	return agent.Result{Messages: p.conv.Messages(), Steps: maxSteps}, agent.ErrMaxSteps
+}
+
+// title makes a short label from a task, for a session list.
+func title(task string) string {
+	t := strings.TrimSpace(strings.ReplaceAll(task, "\n", " "))
+	if len(t) > 60 {
+		return t[:57] + "…"
+	}
+	return t
 }
 
 // runTool runs one tool call and wraps its result as a tool message. A tool
