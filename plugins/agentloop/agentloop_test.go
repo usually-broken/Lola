@@ -157,3 +157,100 @@ func TestRunStopsAtMaxSteps(t *testing.T) {
 func TestLoopSatisfiesSeam(t *testing.T) {
 	var _ agent.Agent = newLoop(t, tools.New())
 }
+
+// --- conversation history -------------------------------------------------
+
+func TestFollowUpSeesEarlierTurns(t *testing.T) {
+	p := &scriptedProvider{responses: []llm.Response{
+		{Content: "first answer"},
+		{Content: "second answer"},
+	}}
+	loop := newLoop(t, tools.New())
+
+	if _, err := loop.Run(context.Background(), p, "m", "first task"); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	// The second run must send the whole history, not just the new task.
+	p.calls = 0
+	if _, err := loop.Run(context.Background(), p, "m", "second task"); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+
+	msgs := p.lastReq.Messages
+	if len(msgs) < 3 {
+		t.Fatalf("second run sent %d messages, want the earlier turns included", len(msgs))
+	}
+	if msgs[0].Content != "first task" {
+		t.Fatalf("first message = %q, want the first task", msgs[0].Content)
+	}
+	if msgs[len(msgs)-1].Content != "second task" {
+		t.Fatalf("last message = %q, want the second task", msgs[len(msgs)-1].Content)
+	}
+}
+
+func TestHistoryGrowsAcrossRuns(t *testing.T) {
+	p := &scriptedProvider{responses: []llm.Response{
+		{Content: "a"}, {Content: "b"}, {Content: "c"},
+	}}
+	loop := newLoop(t, tools.New())
+
+	for _, task := range []string{"one", "two", "three"} {
+		if _, err := loop.Run(context.Background(), p, "m", task); err != nil {
+			t.Fatalf("run %q: %v", task, err)
+		}
+	}
+
+	// three user turns + three assistant turns
+	if got := loop.conv.Len(); got != 6 {
+		t.Fatalf("history holds %d messages, want 6", got)
+	}
+}
+
+func TestResetClearsHistory(t *testing.T) {
+	p := &scriptedProvider{responses: []llm.Response{{Content: "a"}}}
+	loop := newLoop(t, tools.New())
+
+	if _, err := loop.Run(context.Background(), p, "m", "something"); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if loop.conv.Len() == 0 {
+		t.Fatal("history should not be empty after a run")
+	}
+
+	loop.Reset()
+	if loop.conv.Len() != 0 {
+		t.Fatalf("history holds %d messages after Reset, want 0", loop.conv.Len())
+	}
+	if len(loop.History()) != 0 {
+		t.Fatal("History() should be empty after Reset")
+	}
+}
+
+func TestHistoryIncludesToolCalls(t *testing.T) {
+	p := &scriptedProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "echo", Arguments: json.RawMessage(`{}`)}}},
+		{Content: "done"},
+	}}
+	reg := tools.New()
+	if _, err := reg.Register(&echoTool{out: "ran"}); err != nil {
+		t.Fatal(err)
+	}
+	loop := newLoop(t, reg)
+
+	if _, err := loop.Run(context.Background(), p, "m", "use it"); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	var hasToolCall, hasToolResult bool
+	for _, m := range loop.History() {
+		if len(m.ToolCalls) > 0 {
+			hasToolCall = true
+		}
+		if m.Role == llm.RoleTool && m.ToolCallID == "c1" {
+			hasToolResult = true
+		}
+	}
+	if !hasToolCall || !hasToolResult {
+		t.Fatalf("history should keep tool calls and results: %+v", loop.History())
+	}
+}
