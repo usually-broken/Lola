@@ -9,8 +9,16 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/tools"
 )
+
+func init() {
+	plugin.Register("write_file", func(d plugin.Deps) (core.Plugin, error) {
+		return New(d.Tools), nil
+	})
+}
 
 // Plugin is the write_file tool, mounted into the tree like any other plugin.
 type Plugin struct {
