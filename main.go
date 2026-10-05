@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/usually-broken/lola/core/agent"
+	"github.com/usually-broken/lola/core/frontend"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/tools"
@@ -29,6 +30,7 @@ func main() {
 	model := flag.String("model", "gemma4:cloud", "model to use")
 	baseURL := flag.String("base-url", "", "OpenAI-compatible endpoint (default: local Ollama)")
 	configPath := flag.String("config", config.DefaultPath, "path to the plugin config file")
+	tuiMode := flag.Bool("tui", false, "full-screen terminal interface")
 	toolName := flag.String("tool", "", "run one tool by name instead of calling a model")
 	toolArgs := flag.String("tool-args", "{}", "JSON arguments for -tool")
 	listTools := flag.Bool("tools", false, "list the registered tools and exit")
@@ -64,6 +66,25 @@ func main() {
 	}()
 
 	fmt.Println("mounted:", strings.Join(tree.Names(), ", "))
+
+	// The TUI frontend, when asked for. It is a plugin too, reached through
+	// the tree like everything else.
+	if *tuiMode {
+		rt, err := buildRuntime(tree, toolRegistry, *model, *configPath, *baseURL)
+		if err != nil {
+			log.Fatalf("%v", err)
+		}
+		fe, err := frontendFromTree(tree)
+		if err != nil {
+			log.Fatalf("%v", err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		if err := fe.Run(ctx, rt); err != nil {
+			log.Fatalf("tui: %v", err)
+		}
+		return
+	}
 
 	if *listTools {
 		for _, t := range toolRegistry.Names() {
@@ -172,4 +193,37 @@ func agentFromTree(tree *config.Tree) (agent.Agent, error) {
 		return nil, fmt.Errorf("mounted agent_loop plugin is not an agent")
 	}
 	return a, nil
+}
+
+// frontendFromTree pulls the TUI frontend out of the mounted tree.
+func frontendFromTree(tree *config.Tree) (frontend.Frontend, error) {
+	p, ok := tree.Get("tui")
+	if !ok {
+		return nil, fmt.Errorf("no frontend mounted: add 'tui' to %s", config.DefaultPath)
+	}
+	f, ok := p.(interface{ Frontend() frontend.Frontend })
+	if !ok {
+		return nil, fmt.Errorf("mounted tui plugin is not a frontend")
+	}
+	return f.Frontend(), nil
+}
+
+// buildRuntime assembles what a frontend needs from the mounted tree.
+func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, model, configPath, baseURL string) (frontend.Runtime, error) {
+	provider, err := modelProvider(tree, baseURL)
+	if err != nil {
+		return frontend.Runtime{}, err
+	}
+	loop, err := agentFromTree(tree)
+	if err != nil {
+		return frontend.Runtime{}, err
+	}
+	return frontend.Runtime{
+		Agent:      loop,
+		Provider:   provider,
+		Tools:      toolRegistry,
+		Plugins:    tree.Names(),
+		Model:      model,
+		ConfigPath: configPath,
+	}, nil
 }
