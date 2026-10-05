@@ -189,6 +189,9 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case stepMsg:
 		u.activity = msg.text
+		// Also write the tool call to the transcript, so the session keeps a
+		// record of what the agent actually did, not just how many steps.
+		u.append(styleTool.Render("  ↳ " + msg.text))
 
 	case agentDoneMsg:
 		u.busy = false

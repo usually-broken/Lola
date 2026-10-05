@@ -169,6 +169,22 @@ func TestBusyStateShowsActivity(t *testing.T) {
 	}
 }
 
+func TestToolCallsAppearInTranscript(t *testing.T) {
+	u := newTestUI()
+	u.busy = true
+
+	// The loop reports each tool call as it happens.
+	u.Update(stepMsg{text: "calling run_shell {\"command\":\"date\"}"})
+
+	got := u.content.String()
+	if !strings.Contains(got, "run_shell") {
+		t.Errorf("transcript should record the tool the agent used:\n%s", got)
+	}
+	if !strings.Contains(got, "date") {
+		t.Errorf("transcript should record the tool arguments:\n%s", got)
+	}
+}
+
 var errBoom = &simpleErr{"boom"}
 
 type simpleErr struct{ s string }
