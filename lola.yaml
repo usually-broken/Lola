@@ -13,4 +13,3 @@ plugins:
   - read_file
   - write_file
   - run_shell
-  - tui
