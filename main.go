@@ -131,10 +131,17 @@ func main() {
 		}
 	}
 
+	// Print the first task's answer, then each follow-up's.
+	printAnswer := func(res agent.Result) {
+		fmt.Printf("finished in %d step(s)\n", res.Steps)
+		fmt.Println(res.Content)
+	}
+
 	res, err := loop.Run(ctx, provider, *model, *task)
 	if err != nil {
 		log.Fatalf("agent run failed: %v", err)
 	}
+	printAnswer(res)
 
 	// Each -then is a follow-up in the same conversation, so the model sees
 	// what was said before. This is how you check the agent remembers.
@@ -144,8 +151,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("agent run failed: %v", err)
 		}
-		fmt.Printf("finished in %d step(s)\n", res.Steps)
-		fmt.Println(res.Content)
+		printAnswer(res)
 	}
 
 	if *debug {
@@ -154,9 +160,6 @@ func main() {
 			fmt.Printf("  [%d] %s\n", i, string(b))
 		}
 	}
-
-	fmt.Printf("finished in %d step(s)\n", res.Steps)
-	fmt.Println(res.Content)
 }
 
 // repeatableFlag collects every occurrence of a flag into a slice.
