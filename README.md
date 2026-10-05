@@ -66,6 +66,16 @@ Ask a model a single question, with no tools:
 ./lola --prompt "What is a plugin architecture, in one sentence?" --model gemma4:cloud
 ```
 
+Follow up in the same conversation, so the agent remembers what was said:
+
+```sh
+./lola --task "My favourite number is 47." \
+       --then "What is my favourite number?" \
+       --model gpt-oss:20b-cloud
+```
+
+`--then` can be repeated, and each one continues the same conversation.
+
 See exactly what the model saw, after a run:
 
 ```sh
@@ -77,6 +87,7 @@ See exactly what the model saw, after a run:
 | Flag | What it does |
 |---|---|
 | `--task` | Run the agent loop on a task, to completion |
+| `--then` | A follow-up task in the same conversation (repeatable) |
 | `--prompt` | Ask the model one question, no tools |
 | `--model` | Which model to use (default `gemma4:cloud`) |
 | `--base-url` | Point at a different OpenAI-compatible endpoint |
@@ -143,8 +154,9 @@ go test ./...
 ## Status
 
 The core works: the agent loop, the model seam, the tool registry, and the
-config-driven tree. You can give it a task and watch it use tools to answer.
+config-driven tree. You can give it a task and watch it use tools to answer, and
+a conversation carries across tasks so the agent remembers what was said.
 
 Next up is a terminal frontend. A first attempt was reverted: its full-screen
 mode had no scrollback, and each task ran as a fresh conversation with no
-history. Both need reworking before it ships.
+history. The history half is now fixed; the scrollback half still needs doing.

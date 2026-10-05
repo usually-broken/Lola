@@ -34,6 +34,9 @@ func main() {
 	listTools := flag.Bool("tools", false, "list the registered tools and exit")
 	listPlugins := flag.Bool("plugins", false, "list every plugin available to mount and exit")
 	debug := flag.Bool("debug", false, "print the full conversation after an agent run")
+
+	var thens repeatableFlag
+	flag.Var(&thens, "then", "a follow-up task in the same conversation (repeatable)")
 	flag.Parse()
 
 	fmt.Println("Lola: an agent harness where everything is a plugin.")
@@ -128,9 +131,27 @@ func main() {
 		}
 	}
 
+	// Print the first task's answer, then each follow-up's.
+	printAnswer := func(res agent.Result) {
+		fmt.Printf("finished in %d step(s)\n", res.Steps)
+		fmt.Println(res.Content)
+	}
+
 	res, err := loop.Run(ctx, provider, *model, *task)
 	if err != nil {
 		log.Fatalf("agent run failed: %v", err)
+	}
+	printAnswer(res)
+
+	// Each -then is a follow-up in the same conversation, so the model sees
+	// what was said before. This is how you check the agent remembers.
+	for _, follow := range thens {
+		fmt.Printf("\n› %s\n", follow)
+		res, err = loop.Run(ctx, provider, *model, follow)
+		if err != nil {
+			log.Fatalf("agent run failed: %v", err)
+		}
+		printAnswer(res)
 	}
 
 	if *debug {
@@ -139,9 +160,15 @@ func main() {
 			fmt.Printf("  [%d] %s\n", i, string(b))
 		}
 	}
+}
 
-	fmt.Printf("finished in %d step(s)\n", res.Steps)
-	fmt.Println(res.Content)
+// repeatableFlag collects every occurrence of a flag into a slice.
+type repeatableFlag []string
+
+func (r *repeatableFlag) String() string { return strings.Join(*r, ", ") }
+func (r *repeatableFlag) Set(v string) error {
+	*r = append(*r, v)
+	return nil
 }
 
 // modelProvider pulls the model adapter out of the mounted tree. If the tree
