@@ -2,19 +2,25 @@
 
 An agent harness written in Go.
 
-Everything is a plugin: the model adapter, the tool registry, and the agent loop
-itself are all plugins mounted into one tree. You extend Lola by adding a plugin
-beside the others, and every registration winds back when its plugin unloads.
+Everything the tree holds is a plugin: the model adapter, the tools, and the
+agent loop itself are all mounted into one tree, and the tree is chosen by a
+config file. You extend Lola by adding a plugin beside the others, and every
+registration winds back when its plugin unloads.
+
+What is not a plugin is the root: the factory registry that mounts plugins, and
+the entry point that starts the binary. Something has to be the bottom. That is
+the same shape as the harness this one is modelled on — a plugin framework
+underneath, everything above it pluggable.
 
 ## What it is
 
 Lola takes a task, sends it to a model, runs whatever tools the model asks for,
-feeds the results back, and repeats until the model is done. That's the agent
+feeds the results back, and repeats until the model is done. That is the agent
 loop. It is small on purpose — the point is what you mount into it.
 
-The harness ships with three tools — `read_file`, `write_file`, and `run_shell` —
-and one model adapter, for any OpenAI-compatible endpoint. Everything else is
-something you add.
+Out of the box it ships with one model adapter (for any OpenAI-compatible
+endpoint), three tools (`read_file`, `write_file`, `run_shell`), the agent loop,
+and an example plugin. Everything else is something you add.
 
 ## Requirements
 
@@ -34,12 +40,6 @@ That produces a `lola` binary in the repo folder.
 
 ## Use
 
-List the tools the harness has:
-
-```sh
-./lola --tools
-```
-
 Give it a task and let it run:
 
 ```sh
@@ -47,6 +47,18 @@ Give it a task and let it run:
 ```
 
 The loop prints each step as it thinks and acts, then prints the final answer.
+
+List the tools the harness has:
+
+```sh
+./lola --tools
+```
+
+List every plugin available to mount:
+
+```sh
+./lola --plugins
+```
 
 Ask a model a single question, with no tools:
 
@@ -68,30 +80,59 @@ See exactly what the model saw, after a run:
 | `--prompt` | Ask the model one question, no tools |
 | `--model` | Which model to use (default `gemma4:cloud`) |
 | `--base-url` | Point at a different OpenAI-compatible endpoint |
+| `--config` | Which plugin config to load (default `lola.yaml`) |
 | `--tools` | List the registered tools and exit |
+| `--plugins` | List every plugin available to mount and exit |
 | `--tool` / `--tool-args` | Run a single tool directly |
 | `--debug` | Print the full conversation after an agent run |
+
+## The tree
+
+Which plugins mount is decided by `lola.yaml`, not by the code:
+
+```yaml
+plugins:
+  - greet
+  - openai
+  - agent_loop
+  - read_file
+  - write_file
+  - run_shell
+```
+
+Add a line to mount a plugin. Delete a line to drop it. The config decides.
 
 ## Layout
 
 ```
-core/          the seams — llm, tools, agent loop
-plugins/       one directory per plugin, each with a manifest and one Go file
-registry/      mounts plugins in order, unmounts them in reverse
-main.go        boots the tree
+core/             the seams — llm, tools, agent, plugin registry, frontends
+plugins/          one directory per plugin
+plugins/all/      blank-imports every plugin so it registers (the catalog)
+registry/config/  reads lola.yaml and builds the tree
+main.go           boots the tree
 ```
 
 ## Adding a plugin
 
-1. Copy any folder in `plugins/` to a new name.
-2. Edit its manifest.
+1. Create a package under `plugins/`, e.g. `plugins/mything`.
+2. Register a factory in an `init()`:
+
+   ```go
+   func init() {
+       plugin.Register("mything", func(d plugin.Deps) (core.Plugin, error) {
+           return &Plugin{}, nil
+       })
+   }
+   ```
+
 3. Implement the contract: `Name()` and `Setup()`. `Setup` returns the plugin's
-   teardown, which the registry calls when the plugin leaves the tree.
+   teardown, which the tree calls when the plugin unmounts.
+4. Add the package to `plugins/all/all.go` so the compiler includes it.
+5. Add its name to `lola.yaml` so it mounts.
 
-That's the whole process. A tool plugin also implements `Description()`,
-`Schema()`, and `Run()` so the model can call it.
-
-`plugins/greet/` is a complete, working example — read that folder first.
+A tool plugin also implements `Description()`, `Schema()`, and `Run()` so the
+model can call it. See `plugins/greet/` for the smallest complete plugin, and
+`plugins/readfile/` for a complete tool.
 
 ## Tests
 
@@ -101,5 +142,9 @@ go test ./...
 
 ## Status
 
-Early, and moving. The loop, the model seam, and the tool registry work. Next up
-is loading the plugin tree from a config file, so that nothing is privileged.
+The core works: the agent loop, the model seam, the tool registry, and the
+config-driven tree. You can give it a task and watch it use tools to answer.
+
+Next up is a terminal frontend. A first attempt was reverted: its full-screen
+mode had no scrollback, and each task ran as a fresh conversation with no
+history. Both need reworking before it ships.
