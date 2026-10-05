@@ -13,6 +13,7 @@ import (
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/tools"
+	"github.com/usually-broken/lola/plugins/agentloop"
 	"github.com/usually-broken/lola/plugins/openai"
 
 	// Blank-imported so every plugin's factory registers. Which plugins
@@ -46,7 +47,7 @@ func main() {
 
 	// The tree comes from the config file, not from this program. Adding a
 	// plugin is a line in lola.yaml.
-	cfg, err := config.Load(*configPath)
+	cfg, err := config.LoadResolved(*configPath)
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)
 	}
@@ -107,19 +108,27 @@ func main() {
 		return
 	}
 
-	// The agent loop, driven against the same two seams.
-	loop := agent.New(agent.Options{Provider: provider, Tools: toolRegistry})
-	loop.OnStep = func(step int, msg llm.Message) {
-		if len(msg.ToolCalls) == 0 {
-			fmt.Printf("  step %d: model answered\n", step)
-			return
-		}
-		for _, call := range msg.ToolCalls {
-			fmt.Printf("  step %d: calls %s %s\n", step, call.Name, string(call.Arguments))
+	// The agent loop is mounted as a plugin too, so the loop driving this run
+	// is the one the config chose.
+	loop, err := agentFromTree(tree)
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+
+	// Watch it work, when it's our default loop.
+	if al, ok := loop.(*agentloop.Plugin); ok {
+		al.OnStep = func(step int, msg llm.Message) {
+			if len(msg.ToolCalls) == 0 {
+				fmt.Printf("  step %d: model answered\n", step)
+				return
+			}
+			for _, call := range msg.ToolCalls {
+				fmt.Printf("  step %d: calls %s %s\n", step, call.Name, string(call.Arguments))
+			}
 		}
 	}
 
-	res, err := loop.Run(ctx, *model, *task)
+	res, err := loop.Run(ctx, provider, *model, *task)
 	if err != nil {
 		log.Fatalf("agent run failed: %v", err)
 	}
@@ -150,4 +159,17 @@ func modelProvider(tree *config.Tree, baseURL string) (llm.Provider, error) {
 		return openai.New(openai.Options{BaseURL: baseURL}), nil
 	}
 	return adapter.Provider(), nil
+}
+
+// agentFromTree pulls the agent loop out of the mounted tree.
+func agentFromTree(tree *config.Tree) (agent.Agent, error) {
+	p, ok := tree.Get("agent_loop")
+	if !ok {
+		return nil, fmt.Errorf("no agent loop mounted: add 'agent_loop' to %s", config.DefaultPath)
+	}
+	a, ok := p.(agent.Agent)
+	if !ok {
+		return nil, fmt.Errorf("mounted agent_loop plugin is not an agent")
+	}
+	return a, nil
 }
