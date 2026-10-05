@@ -68,6 +68,16 @@ func (p *Plugin) toolDefs() []llm.ToolDef {
 // output appended as a tool message, and the loop goes round again — up to
 // maxSteps times, after which agent.ErrMaxSteps is returned.
 func (p *Plugin) Run(ctx context.Context, provider llm.Provider, model string, task string) (agent.Result, error) {
+	return p.run(ctx, provider, model, task, nil)
+}
+
+// RunWatched is Run, but calls onStep for each tool call as it happens, so a
+// frontend can show live activity. This is what makes the loop watchable.
+func (p *Plugin) RunWatched(ctx context.Context, provider llm.Provider, model, task string, onStep func(llm.ToolCall)) (agent.Result, error) {
+	return p.run(ctx, provider, model, task, onStep)
+}
+
+func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task string, onStep func(llm.ToolCall)) (agent.Result, error) {
 	maxSteps := p.maxSteps
 	if maxSteps <= 0 {
 		maxSteps = DefaultMaxSteps
@@ -104,6 +114,9 @@ func (p *Plugin) Run(ctx context.Context, provider llm.Provider, model string, t
 
 		// Run each requested tool and feed the results back.
 		for _, call := range resp.ToolCalls {
+			if onStep != nil {
+				onStep(call)
+			}
 			msgs = append(msgs, p.runTool(ctx, call))
 		}
 	}
