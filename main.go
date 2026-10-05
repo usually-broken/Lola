@@ -6,11 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/usually-broken/lola/core/agent"
+	"github.com/usually-broken/lola/core/home"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/session"
@@ -125,7 +125,7 @@ func main() {
 
 	// Session handling: list, resume, or start fresh.
 	if *listSessions {
-		store := session.NewStore(sessionsDir(*configPath))
+		store := session.NewStore(sessionsDir())
 		list, err := store.List()
 		if err != nil {
 			log.Fatalf("%v", err)
@@ -211,14 +211,10 @@ func (r *repeatableFlag) Set(v string) error {
 	return nil
 }
 
-// sessionsDir is where sessions live: a sessions/ folder beside the config, so
-// a session sits next to the tree it belongs to.
-func sessionsDir(configPath string) string {
-	dir := filepath.Dir(configPath)
-	if dir == "" || dir == "." {
-		return session.DefaultDir
-	}
-	return filepath.Join(dir, session.DefaultDir)
+// sessionsDir is where sessions live: the home directory's sessions folder, so
+// saving and listing always agree.
+func sessionsDir() string {
+	return home.SessionsDir()
 }
 
 // modelProvider pulls the model adapter out of the mounted tree. If the tree

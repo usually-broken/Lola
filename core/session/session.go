@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/usually-broken/lola/core/home"
 	"github.com/usually-broken/lola/core/llm"
 )
 
@@ -53,9 +54,10 @@ type Store struct {
 
 // NewStore returns a store rooted at dir. The directory is created on first
 // save, not now, so a store can be constructed before anything is written.
+// An empty dir means the Lola home directory's sessions folder.
 func NewStore(dir string) *Store {
 	if dir == "" {
-		dir = DefaultDir
+		dir = home.SessionsDir()
 	}
 	return &Store{dir: dir}
 }
