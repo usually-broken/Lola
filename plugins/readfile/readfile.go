@@ -8,8 +8,16 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/tools"
 )
+
+func init() {
+	plugin.Register("read_file", func(d plugin.Deps) (core.Plugin, error) {
+		return New(d.Tools), nil
+	})
+}
 
 const defaultMaxBytes = 100_000
 

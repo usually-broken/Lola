@@ -13,8 +13,32 @@ import (
 	"strings"
 	"time"
 
+	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/llm"
+	"github.com/usually-broken/lola/core/plugin"
 )
+
+func init() {
+	plugin.Register("openai", func(plugin.Deps) (core.Plugin, error) {
+		return &Plugin{provider: New(Options{})}, nil
+	})
+}
+
+// Plugin wraps the provider so it can be mounted like any other plugin. The
+// provider itself is what consumers use; the plugin's job is to exist in the
+// tree and hand out that provider.
+type Plugin struct {
+	provider *Provider
+}
+
+// Name identifies this plugin.
+func (p *Plugin) Name() string { return "openai" }
+
+// Setup mounts the plugin. The provider needs nothing set up.
+func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
+
+// Provider returns the model adapter this plugin contributes.
+func (p *Plugin) Provider() llm.Provider { return p.provider }
 
 // DefaultBaseURL is the local Ollama server.
 const DefaultBaseURL = "http://127.0.0.1:11434/v1"

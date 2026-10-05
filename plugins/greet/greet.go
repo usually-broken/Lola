@@ -9,7 +9,14 @@ import (
 	"fmt"
 
 	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/plugin"
 )
+
+func init() {
+	plugin.Register("greet", func(plugin.Deps) (core.Plugin, error) {
+		return &Plugin{}, nil
+	})
+}
 
 // Plugin prints a line when it joins the tree and another when it leaves.
 type Plugin struct{}

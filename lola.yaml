@@ -1,0 +1,11 @@
+# The plugin tree. Each entry is a plugin mounted, in this order.
+#
+# Add a plugin by adding its name here. Remove one by deleting its line.
+# The name must match a plugin registered in the code.
+
+plugins:
+  - greet
+  - openai
+  - read_file
+  - write_file
+  - run_shell

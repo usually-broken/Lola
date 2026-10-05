@@ -9,8 +9,16 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/tools"
 )
+
+func init() {
+	plugin.Register("run_shell", func(d plugin.Deps) (core.Plugin, error) {
+		return New(d.Tools), nil
+	})
+}
 
 const defaultTimeout = 30 * time.Second
 
