@@ -1,0 +1,339 @@
+// Package guard decides whether a tool call may run, must be refused, or must
+// stop and ask a person first.
+//
+// The decision is made by the harness, not by the model. It is a check in code
+// that runs before a tool executes, so it cannot be talked around or reasoned
+// away — a model can be persuaded out of an instruction, but not out of a check
+// that stops the call before it happens.
+package guard
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
+// Decision is what the guard says about a tool call.
+type Decision int
+
+const (
+	// Allow means run it.
+	Allow Decision = iota
+
+	// Ask means stop and get a person's consent before running.
+	Ask
+
+	// Deny means never run it, consent or not.
+	Deny
+)
+
+func (d Decision) String() string {
+	switch d {
+	case Allow:
+		return "allow"
+	case Ask:
+		return "ask"
+	case Deny:
+		return "deny"
+	}
+	return "unknown"
+}
+
+// Approval is a person's answer to an Ask.
+type Approval int
+
+const (
+	// Approved means go ahead.
+	Approved Approval = iota
+
+	// Denied means do not.
+	Denied
+
+	// Unavailable means there is nobody to ask — a plain command-line run, for
+	// instance. Treated as refused, because the safe default is no.
+	Unavailable
+)
+
+// Approver is asked when the guard returns Ask. A frontend supplies one; the
+// TUI can put a question on screen, and the command line supplies one that
+// always answers Unavailable.
+type Approver interface {
+	// Approve is called with a plain description of what wants to happen.
+	Approve(ctx context.Context, request string) Approval
+}
+
+// RefuseAll is an Approver for runs with nobody watching: it always declines.
+// This is what makes the command line refuse by default.
+type RefuseAll struct{}
+
+// Approve always returns Unavailable.
+func (RefuseAll) Approve(context.Context, string) Approval { return Unavailable }
+
+// Policy decides what may happen. It is consulted before every tool call.
+type Policy interface {
+	// Check decides on one tool call, given its name and raw arguments.
+	Check(toolName string, args json.RawMessage) Decision
+}
+
+// Rules is the built-in policy.
+//
+// It refuses the harness's own private state outright, and gates the things a
+// person should consent to. Everything else is allowed.
+type Rules struct {
+	// Protected are paths that may never be touched, whatever the user says.
+	// The session store and profiles live here.
+	Protected []string
+
+	// Gated are paths that need consent before they are written or removed.
+	// The config and the plugins live here.
+	Gated []string
+
+	// Source is where the harness's own source lives, if the user told us.
+	// Empty means the rule is not armed.
+	Source string
+
+	// Dangerous are shell commands that need consent.
+	Dangerous []string
+}
+
+// Default returns the built-in rules for a harness home, plus a source tree if
+// the user has told us where theirs is (empty means that rule is not armed).
+func Default(homeDir, sourceDir string) *Rules {
+	r := &Rules{
+		Protected: []string{
+			filepath.Join(homeDir, "sessions"),
+			filepath.Join(homeDir, "profiles"),
+		},
+		Gated: []string{
+			filepath.Join(homeDir, "lola.yaml"),
+		},
+		Dangerous: []string{
+			"rm", "rmdir", "mv", "dd", "mkfs", "shred",
+			"chmod", "chown", "sudo", "kill", "pkill", "truncate",
+		},
+	}
+	if sourceDir != "" {
+		// The whole source tree: its config and its plugins live within it.
+		r.Gated = append(r.Gated, sourceDir)
+	}
+	return r
+}
+
+// Check decides on a tool call.
+func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
+	switch toolName {
+	case "write_file", "read_file":
+		path := stringField(args, "path")
+		if path == "" {
+			return Allow // the tool itself will complain about missing arguments
+		}
+		if r.isProtected(path) {
+			return Deny
+		}
+		if r.isGated(path) {
+			return Ask
+		}
+		return Allow
+
+	case "run_shell":
+		command := stringField(args, "command")
+		if r.isDangerous(command) {
+			return Ask
+		}
+		return Allow
+	}
+
+	return Allow
+}
+
+// isProtected reports whether a path is in the never-touch set.
+func (r *Rules) isProtected(path string) bool {
+	return underAny(path, r.Protected)
+}
+
+// isGated reports whether a path needs consent: the gated set, or the source.
+func (r *Rules) isGated(path string) bool {
+	if underAny(path, r.Gated) {
+		return true
+	}
+	if r.Source != "" {
+		if _, ok := within(path, r.Source); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// isDangerous reports whether a shell command needs consent.
+func (r *Rules) isDangerous(command string) bool {
+	for _, word := range strings.Fields(command) {
+		// Look at the command word itself, ignoring a leading path.
+		base := filepath.Base(word)
+		for _, d := range r.Dangerous {
+			if base == d {
+				return true
+			}
+		}
+	}
+	for _, d := range r.Dangerous {
+		// Redirections: any ">>" or ">" in the command is a write.
+		if (d == ">" || d == ">>") && strings.Contains(command, d) {
+			return true
+		}
+	}
+	return false
+}
+
+// underAny reports whether path is inside any of the directories.
+func underAny(path string, dirs []string) bool {
+	for _, d := range dirs {
+		if _, ok := within(path, d); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// within reports whether path is dir or inside it. Both are resolved through
+// symlinks so a link cannot disguise the target.
+func within(path, dir string) (string, bool) {
+	target, err := realPath(path)
+	if err != nil {
+		return "", false
+	}
+	root, err := realPath(dir)
+	if err != nil {
+		// The guard directory may not exist; fall back to a cleaned absolute.
+		root, err = filepath.Abs(dir)
+		if err != nil {
+			return "", false
+		}
+	}
+	if target == root {
+		return root, true
+	}
+	if strings.HasPrefix(target, root+string(filepath.Separator)) {
+		return root, true
+	}
+	return "", false
+}
+
+// realPath resolves a path to an absolute, symlink-free form, tolerating paths
+// that do not exist yet by resolving their nearest existing ancestor.
+func realPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	existing := abs
+	var missing []string
+	for {
+		if resolved, err := filepath.EvalSymlinks(existing); err == nil {
+			return filepath.Join(append([]string{resolved}, missing...)...), nil
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return abs, nil
+		}
+		missing = append([]string{filepath.Base(existing)}, missing...)
+		existing = parent
+	}
+}
+
+// stringField pulls a string field out of a raw JSON object.
+func stringField(raw json.RawMessage, field string) string {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return ""
+	}
+	s, _ := m[field].(string)
+	return s
+}
+
+// Describe renders a tool call for a person to decide on.
+func Describe(toolName string, args json.RawMessage) string {
+	switch toolName {
+	case "write_file":
+		return fmt.Sprintf("write to %s", stringField(args, "path"))
+	case "read_file":
+		return fmt.Sprintf("read %s", stringField(args, "path"))
+	case "run_shell":
+		return fmt.Sprintf("run: %s", stringField(args, "command"))
+	}
+	return fmt.Sprintf("use %s", toolName)
+}
+
+// compile-time: Rules is a Policy.
+var _ Policy = (*Rules)(nil)
+
+// --- the gate ------------------------------------------------------------
+
+// Gate adapts a Policy and an Approver to the tools registry's gate seam. It is
+// what the registry consults before every tool call.
+//
+// The policy decides allow, ask, or deny. On ask, the approver is consulted; if
+// no approver is supplied, or it returns Unavailable, the call is refused. That
+// is what makes the command line safe by default.
+type Gate struct {
+	Policy   Policy
+	Approver Approver
+
+	// OnDecision, if set, is told what the guard decided, so a frontend can
+	// show a record of it.
+	OnDecision func(toolName string, decision Decision, reason string)
+}
+
+// NewGate returns a gate for a policy and an approver. A nil approver refuses
+// every gated call.
+func NewGate(p Policy, a Approver) *Gate {
+	return &Gate{Policy: p, Approver: a}
+}
+
+// Check implements the tools registry's gate.
+func (g *Gate) Check(ctx context.Context, toolName string, args json.RawMessage) (bool, string) {
+	if g.Policy == nil {
+		return true, ""
+	}
+
+	decision := g.Policy.Check(toolName, args)
+	switch decision {
+	case Allow:
+		g.report(toolName, decision, "")
+		return true, ""
+
+	case Deny:
+		reason := fmt.Sprintf("%s is not permitted", Describe(toolName, args))
+		g.report(toolName, decision, reason)
+		return false, reason
+	}
+
+	// Ask.
+	request := Describe(toolName, args)
+	if g.Approver == nil {
+		reason := fmt.Sprintf("%s needs approval, and there is nobody to ask", request)
+		g.report(toolName, decision, reason)
+		return false, reason
+	}
+
+	switch g.Approver.Approve(ctx, request) {
+	case Approved:
+		g.report(toolName, decision, "approved")
+		return true, ""
+	case Denied:
+		reason := fmt.Sprintf("%s was declined", request)
+		g.report(toolName, decision, reason)
+		return false, reason
+	default: // Unavailable
+		reason := fmt.Sprintf("%s needs approval, and there is nobody to ask", request)
+		g.report(toolName, decision, reason)
+		return false, reason
+	}
+}
+
+func (g *Gate) report(toolName string, decision Decision, reason string) {
+	if g.OnDecision != nil {
+		g.OnDecision(toolName, decision, reason)
+	}
+}

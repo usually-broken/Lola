@@ -12,6 +12,7 @@ import (
 
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/frontend"
+	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/home"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
@@ -37,6 +38,7 @@ func main() {
 	tuiMode := flag.Bool("tui", false, "full-screen terminal interface")
 	var workspaceFlag repeatableFlag
 	flag.Var(&workspaceFlag, "workspace", "a directory the agent's file tools may touch (repeatable; defaults to the home workspace)")
+	sourceDir := flag.String("source", "", "where the harness's own source lives, so editing it needs approval")
 	toolName := flag.String("tool", "", "run one tool by name instead of calling a model")
 	toolArgs := flag.String("tool-args", "{}", "JSON arguments for -tool")
 	listTools := flag.Bool("tools", false, "list the registered tools and exit")
@@ -74,6 +76,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
+
+	// The guard: what may run, what needs consent, what is refused. It is
+	// installed on the tool registry, so the decision is made in code before
+	// any tool call, not asked of the model.
+	guardRules := guard.Default(home.Dir(), *sourceDir)
+	toolRegistry.SetGate(guard.NewGate(guardRules, guard.RefuseAll{}))
 
 	tree, err := cfg.Build(plugin.Deps{Tools: toolRegistry, Workspace: roots})
 	if err != nil {
