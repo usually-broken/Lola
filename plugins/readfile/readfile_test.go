@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/usually-broken/lola/core/tools"
+	"github.com/usually-broken/lola/core/workspace"
 )
 
 func TestRunReadsFile(t *testing.T) {
@@ -17,7 +18,7 @@ func TestRunReadsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p := New(tools.New())
+	p := New(tools.New(), nil)
 	got, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+path+`"}`))
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -29,7 +30,7 @@ func TestRunReadsFile(t *testing.T) {
 
 func TestSetupRegistersAndTeardownRemoves(t *testing.T) {
 	reg := tools.New()
-	p := New(reg)
+	p := New(reg, nil)
 
 	teardown, err := p.Setup()
 	if err != nil {
@@ -47,7 +48,7 @@ func TestSetupRegistersAndTeardownRemoves(t *testing.T) {
 }
 
 func TestRunMissingPathIsAnError(t *testing.T) {
-	p := New(tools.New())
+	p := New(tools.New(), nil)
 	if _, err := p.Run(context.Background(), json.RawMessage(`{}`)); err == nil {
 		t.Fatal("expected an error when path is missing")
 	}
@@ -59,12 +60,51 @@ func TestRunTruncatesLargeFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p := New(tools.New())
+	p := New(tools.New(), nil)
 	got, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+path+`"}`))
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if !strings.HasSuffix(got, "…(truncated)") {
 		t.Fatal("expected large output to be truncated")
+	}
+}
+
+func TestRunRefusesPathOutsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+	ws := workspace.MustNew(root)
+
+	// A file outside the workspace.
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("nope"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p := New(tools.New(), ws)
+	_, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+outside+`"}`))
+	if err == nil {
+		t.Fatal("reading outside the workspace should be refused")
+	}
+	if !strings.Contains(err.Error(), "outside the workspace") {
+		t.Fatalf("error should explain the refusal, got: %v", err)
+	}
+}
+
+func TestRunAllowsPathInsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+	ws := workspace.MustNew(root)
+
+	inside := filepath.Join(root, "fine.txt")
+	if err := os.WriteFile(inside, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p := New(tools.New(), ws)
+	got, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+inside+`"}`))
+	if err != nil {
+		t.Fatalf("reading inside the workspace should work: %v", err)
+	}
+	if got != "hello" {
+		t.Fatalf("got %q, want hello", got)
 	}
 }

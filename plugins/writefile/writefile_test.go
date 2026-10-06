@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/usually-broken/lola/core/tools"
+	"github.com/usually-broken/lola/core/workspace"
 )
 
 func TestRunWritesFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "out.txt")
-	p := New(tools.New())
+	p := New(tools.New(), nil)
 
 	if _, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+path+`","content":"written"}`)); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -28,8 +30,38 @@ func TestRunWritesFile(t *testing.T) {
 }
 
 func TestRunMissingPathIsAnError(t *testing.T) {
-	p := New(tools.New())
+	p := New(tools.New(), nil)
 	if _, err := p.Run(context.Background(), json.RawMessage(`{"content":"x"}`)); err == nil {
 		t.Fatal("expected an error when path is missing")
+	}
+}
+
+func TestRunRefusesPathOutsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+	ws := workspace.MustNew(root)
+	p := New(tools.New(), ws)
+
+	outside := filepath.Join(t.TempDir(), "out.txt")
+	_, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+outside+`","content":"x"}`))
+	if err == nil {
+		t.Fatal("writing outside the workspace should be refused")
+	}
+	if !strings.Contains(err.Error(), "outside the workspace") {
+		t.Fatalf("error should explain the refusal, got: %v", err)
+	}
+}
+
+func TestRunAllowsWriteInsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+	ws := workspace.MustNew(root)
+	p := New(tools.New(), ws)
+
+	inside := filepath.Join(root, "sub", "ok.txt")
+	if _, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+inside+`","content":"fine"}`)); err != nil {
+		t.Fatalf("writing inside the workspace should work: %v", err)
+	}
+	data, err := os.ReadFile(inside)
+	if err != nil || string(data) != "fine" {
+		t.Fatalf("file not written correctly: %v", err)
 	}
 }

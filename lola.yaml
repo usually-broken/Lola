@@ -14,3 +14,10 @@ plugins:
   - write_file
   - run_shell
   - tui
+
+# Where the agent's file tools may touch. Anything outside these roots is
+# refused. Leave it out and the default workspace (~/.lola/workspace) is used.
+#
+# workspace:
+#   - ~/.lola/workspace
+#   - ~/some-project

@@ -38,6 +38,10 @@ func ConfigPath() string { return filepath.Join(Dir(), "lola.yaml") }
 // SessionsDir is where saved sessions live: a folder inside the home directory.
 func SessionsDir() string { return filepath.Join(Dir(), "sessions") }
 
+// WorkspaceDir is the default place an agent's file tools may touch: a folder
+// in the home directory, so nothing scribbles outside it by default.
+func WorkspaceDir() string { return filepath.Join(Dir(), "workspace") }
+
 // BinDir is where an installed binary lives: a bin folder in the home
 // directory.
 func BinDir() string { return filepath.Join(Dir(), "bin") }
