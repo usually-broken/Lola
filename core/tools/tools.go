@@ -36,15 +36,33 @@ type Tool interface {
 	Run(ctx context.Context, args json.RawMessage) (string, error)
 }
 
+// Gate decides whether a tool call may run. It is supplied by the harness and
+// consulted before every Run, so the decision is made in code rather than asked
+// of the model.
+type Gate interface {
+	// Check returns true if the call may proceed. When false, reason explains
+	// why, and that reason goes back to the model in place of the result.
+	Check(ctx context.Context, toolName string, args json.RawMessage) (bool, string)
+}
+
 // Registry owns the mounted tools.
 type Registry struct {
 	mu    sync.RWMutex
 	tools map[string]Tool
+	gate  Gate
 }
 
 // New returns an empty registry.
 func New() *Registry {
 	return &Registry{tools: make(map[string]Tool)}
+}
+
+// SetGate installs the gate consulted before every tool call. A nil gate means
+// nothing is checked.
+func (r *Registry) SetGate(g Gate) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gate = g
 }
 
 // Register adds a tool. The returned teardown removes it again, which is what
@@ -80,12 +98,29 @@ func (r *Registry) Get(name string) (Tool, bool) {
 // Arguments are normalised first: some providers return them as a JSON string
 // containing JSON rather than as a JSON object, and every tool should see the
 // object either way.
+//
+// Before the tool runs, the gate is consulted. A refusal never reaches the
+// tool; the reason is returned as the result so the model can see why.
 func (r *Registry) Run(ctx context.Context, name string, args json.RawMessage) (string, error) {
 	t, ok := r.Get(name)
 	if !ok {
 		return "", fmt.Errorf("%w: %s", ErrUnknownTool, name)
 	}
-	return t.Run(ctx, unwrapArgs(args))
+
+	args = unwrapArgs(args)
+
+	r.mu.RLock()
+	gate := r.gate
+	r.mu.RUnlock()
+
+	if gate != nil {
+		ok, reason := gate.Check(ctx, name, args)
+		if !ok {
+			return "refused: " + reason, nil
+		}
+	}
+
+	return t.Run(ctx, args)
 }
 
 // unwrapArgs turns a JSON string that contains JSON into that JSON. A model

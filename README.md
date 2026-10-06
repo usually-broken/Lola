@@ -156,6 +156,7 @@ Inside it, a line starting with `/` is a command:
 | `--prompt` | Ask the model one question, no tools |
 | `--tui` | Full-screen terminal interface |
 | `--workspace` | A directory the file tools may touch (repeatable) |
+| `--source` | Where the harness's own source lives, so editing it is gated |
 | `--model` | Which model to use (default `gemma4:cloud`) |
 | `--base-url` | Point at a different OpenAI-compatible endpoint |
 | `--config` | Which plugin config to load (default `lola.yaml`) |
@@ -206,7 +207,31 @@ agent cannot touch anything else by accident.
 
 **Note:** this bounds the file tools (`read_file`, `write_file`). It does not
 bound `run_shell` — a shell command can reach wherever a shell can reach. That
-is governed by approval instead, in a later change.
+is governed by the guard below.
+
+## The guard
+
+Before any tool call runs, the harness checks it. This is a check in code, not
+an instruction to the model — the call is stopped before it happens, so it
+cannot be reasoned around.
+
+Two kinds of check:
+
+- **Refused outright.** The harness's own private state: `sessions/` and
+  `profiles/` in the home directory. Nothing writes these, ever, however it is
+  asked.
+- **Needs approval.** Editing the config or a plugin, and dangerous shell
+  commands (`rm`, `sudo`, `dd`, and anything that redirects a file). In the TUI
+  you are asked yes or no. On the command line there is nobody to ask, so it
+  refuses by default.
+
+Tell the harness where your source lives so that editing it is gated too:
+
+```sh
+lola --source ~/lola-harness --task "..."
+```
+
+If you never set it, that particular rule simply isn't armed.
 
 ## Layout
 
@@ -255,5 +280,5 @@ save to disk so a conversation can be resumed later, there is a full-screen
 terminal interface with its own session management, and the file tools are
 bounded to a workspace you set.
 
-Still to come: an approval system for dangerous actions — deleting, and editing
-the harness's own source — so the shell and the risky cases stop and ask first.
+Still to come: the same guard, shown in the TUI as a yes-or-no prompt, so gated
+actions can be approved rather than only refused.
