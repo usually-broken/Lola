@@ -25,6 +25,7 @@ import (
 	"github.com/usually-broken/lola/core/frontend"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/session"
 )
 
 func init() {
@@ -48,6 +49,13 @@ func (p *Plugin) Frontend() frontend.Frontend { return &ui{} }
 // stepWatcher is implemented by agent loops that can report their steps live.
 type stepWatcher interface {
 	RunWatched(ctx context.Context, provider llm.Provider, model, task string, onStep func(llm.ToolCall)) (agent.Result, error)
+}
+
+// sessionAgent is implemented by agent loops that expose which session they are
+// writing to. The conversation methods themselves (Reset, Resume) come from the
+// agent.Agent seam.
+type sessionAgent interface {
+	SessionID() string
 }
 
 // --- styles ---------------------------------------------------------------
@@ -85,6 +93,22 @@ type stepMsg struct{ text string }
 
 // --- the model ------------------------------------------------------------
 
+// picker is the session list overlay, shown when the user asks to resume or
+// manage sessions.
+type picker struct {
+	open     bool
+	sessions []*session.Session
+	cursor   int
+	mode     pickerMode
+}
+
+type pickerMode int
+
+const (
+	pickResume pickerMode = iota
+	pickManage
+)
+
 type ui struct {
 	rt frontend.Runtime
 
@@ -98,12 +122,19 @@ type ui struct {
 	inputOK  bool
 	spin     spinner.Model
 
+	store *session.Store
+	pick  picker
+
+	// current is the id of the session being continued, empty for a new one.
+	current string
+
 	busy     bool
 	activity string
 }
 
 func (u *ui) Run(_ context.Context, rt frontend.Runtime) error {
 	u.rt = rt
+	u.store = session.NewStore(rt.SessionsDir)
 
 	u.spin = spinner.New()
 	u.spin.Spinner = spinner.Dot
@@ -112,7 +143,7 @@ func (u *ui) Run(_ context.Context, rt frontend.Runtime) error {
 	u.viewport = viewport.New(80, 20)
 
 	u.input = textarea.New()
-	u.input.Placeholder = "Ask Lola to do something…"
+	u.input.Placeholder = "Ask Lola to do something…  (/help for commands)"
 	u.input.Prompt = ""
 	u.input.CharLimit = 0
 	u.input.ShowLineNumbers = false
@@ -121,6 +152,7 @@ func (u *ui) Run(_ context.Context, rt frontend.Runtime) error {
 
 	u.append(styleHint.Render("Type a task and press Enter. The agent will use its tools and report back."))
 	u.append(styleHint.Render("Scroll with ↑/↓, Page Up/Down, or the mouse wheel. Tab focuses the transcript. Ctrl+C quits."))
+	u.append(styleHint.Render("Commands: /help  /new  /sessions  /resume  /pin  /archive"))
 	u.append("")
 
 	u.program = tea.NewProgram(u, tea.WithAltScreen(), tea.WithMouseCellMotion())
@@ -153,6 +185,11 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return u, nil
 
 	case tea.KeyMsg:
+		// The picker, when open, owns the keyboard.
+		if u.pick.open {
+			return u.updatePicker(msg)
+		}
+
 		switch msg.Type {
 		case tea.KeyCtrlC:
 			return u, tea.Quit
@@ -176,6 +213,12 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				break
 			}
 			u.input.Reset()
+
+			// A line starting with / is a command, not a task.
+			if strings.HasPrefix(task, "/") {
+				return u.runCommand(task)
+			}
+
 			u.append(styleUser.Render("› " + task))
 			u.busy = true
 			u.activity = "thinking…"
@@ -206,6 +249,12 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		u.append(styleTool.Render(fmt.Sprintf("   (%d step%s)", msg.res.Steps, plural(msg.res.Steps))))
 		u.append("")
+
+		// The run just saved a session; remember which, so /pin and /archive
+		// know what "the current session" means.
+		if sa, ok := u.rt.Agent.(sessionAgent); ok {
+			u.current = sa.SessionID()
+		}
 	}
 
 	// The input handles its own keys when focused; the viewport handles
@@ -218,6 +267,188 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmds = append(cmds, cmd)
 
 	return u, tea.Batch(cmds...)
+}
+
+// runCommand handles a /command line.
+func (u *ui) runCommand(line string) (tea.Model, tea.Cmd) {
+	fields := strings.Fields(line)
+	cmd := fields[0]
+	args := fields[1:]
+
+	switch cmd {
+	case "/help":
+		u.append(styleHint.Render("Commands:"))
+		u.append(styleHint.Render("  /new              start a new session"))
+		u.append(styleHint.Render("  /sessions         list saved sessions"))
+		u.append(styleHint.Render("  /resume           pick a session to continue"))
+		u.append(styleHint.Render("  /pin [id]         pin the current or named session"))
+		u.append(styleHint.Render("  /archive [id]     archive the current or named session"))
+		u.append(styleHint.Render("  /delete <id>      delete a session"))
+		u.append("")
+
+	case "/new":
+		u.rt.Agent.Reset()
+		u.current = ""
+		u.content.Reset()
+		u.viewport.SetContent("")
+		u.append(styleHint.Render("Started a new session."))
+		u.append("")
+
+	case "/sessions":
+		list, err := u.store.List()
+		if err != nil {
+			u.append(styleErr.Render("error: " + err.Error()))
+			return u, nil
+		}
+		if len(list) == 0 {
+			u.append(styleHint.Render("No saved sessions yet."))
+			return u, nil
+		}
+		for _, s := range list {
+			u.append(u.sessionLine(s))
+		}
+		u.append("")
+
+	case "/resume":
+		list, err := u.store.List()
+		if err != nil {
+			u.append(styleErr.Render("error: " + err.Error()))
+			return u, nil
+		}
+		if len(list) == 0 {
+			u.append(styleHint.Render("No saved sessions to resume."))
+			return u, nil
+		}
+		u.pick = picker{open: true, sessions: list, mode: pickResume}
+		return u, nil
+
+	case "/pin":
+		u.toggleFlag(args, true, "pin")
+	case "/archive":
+		u.toggleFlag(args, true, "archive")
+	case "/delete":
+		if len(args) == 0 {
+			u.append(styleErr.Render("usage: /delete <id>"))
+			return u, nil
+		}
+		if err := u.store.Delete(args[0]); err != nil {
+			u.append(styleErr.Render("error: " + err.Error()))
+			return u, nil
+		}
+		u.append(styleHint.Render("Deleted session " + args[0] + "."))
+
+	default:
+		u.append(styleErr.Render("unknown command: " + cmd + " (try /help)"))
+	}
+	return u, nil
+}
+
+// toggleFlag pins or archives the named session, or the current one.
+func (u *ui) toggleFlag(args []string, on bool, what string) {
+	id := u.current
+	if len(args) > 0 {
+		id = args[0]
+	}
+	if id == "" {
+		u.append(styleErr.Render("no session yet — send a message first, or name one: /" + what + " <id>"))
+		return
+	}
+	var err error
+	if what == "pin" {
+		err = u.store.SetPinned(id, on)
+	} else {
+		err = u.store.SetArchived(id, on)
+	}
+	if err != nil {
+		u.append(styleErr.Render("error: " + err.Error()))
+		return
+	}
+	u.append(styleHint.Render("Session " + id + " " + what + "ned."))
+}
+
+// sessionLine renders one session for a list.
+func (u *ui) sessionLine(s *session.Session) string {
+	flags := ""
+	if s.Pinned {
+		flags += " ★"
+	}
+	if s.Archived {
+		flags += " ⌗"
+	}
+	mark := "  "
+	if s.ID == u.current {
+		mark = "▸ "
+	}
+	return fmt.Sprintf("%s%s  %-44s %d msgs%s", mark, s.ID, truncate(s.Title, 44), len(s.Messages), flags)
+}
+
+// updatePicker handles keys while the session picker is open.
+func (u *ui) updatePicker(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.Type {
+	case tea.KeyCtrlC, tea.KeyEsc:
+		u.pick.open = false
+		return u, nil
+	case tea.KeyUp:
+		if u.pick.cursor > 0 {
+			u.pick.cursor--
+		}
+		return u, nil
+	case tea.KeyDown:
+		if u.pick.cursor < len(u.pick.sessions)-1 {
+			u.pick.cursor++
+		}
+		return u, nil
+	case tea.KeyEnter:
+		if len(u.pick.sessions) == 0 {
+			u.pick.open = false
+			return u, nil
+		}
+		sess := u.pick.sessions[u.pick.cursor]
+		u.pick.open = false
+		if err := u.rt.Agent.Resume(sess.ID); err != nil {
+			u.append(styleErr.Render("could not resume " + sess.ID + ": " + err.Error()))
+			return u, nil
+		}
+		u.current = sess.ID
+		u.renderHistory()
+		u.append(styleHint.Render("Resumed session " + sess.ID + " — " + sess.Title))
+		u.append("")
+		return u, nil
+	}
+	return u, nil
+}
+
+// renderHistory rebuilds the transcript from the resumed conversation.
+func (u *ui) renderHistory() {
+	u.content.Reset()
+	u.viewport.SetContent("")
+	for _, m := range u.rt.Agent.History() {
+		switch m.Role {
+		case llm.RoleUser:
+			u.append(styleUser.Render("› " + m.Content))
+		case llm.RoleAssistant:
+			if strings.TrimSpace(m.Content) == "" {
+				continue
+			}
+			for _, line := range strings.Split(strings.TrimSpace(m.Content), "\n") {
+				u.append(styleAgent.Render(line))
+			}
+			u.append("")
+		case llm.RoleTool:
+			u.append(styleTool.Render("  ↳ " + compact(m.Content)))
+		}
+	}
+}
+
+// truncate shortens a string for a list column.
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	if n < 1 {
+		return ""
+	}
+	return s[:n-1] + "…"
 }
 
 // layout recomputes the pane sizes for the terminal.
@@ -261,7 +492,35 @@ func (u *ui) View() string {
 	if !u.ready {
 		return "loading…"
 	}
+	if u.pick.open {
+		return u.pickerView()
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, u.header(), u.viewport.View(), u.status(), u.footer())
+}
+
+// pickerView renders the session list overlay.
+func (u *ui) pickerView() string {
+	title := lipgloss.NewStyle().Bold(true).Foreground(colAccent).Render("Sessions")
+	var lines []string
+	lines = append(lines, title, "")
+	for i, s := range u.pick.sessions {
+		line := u.sessionLine(s)
+		if i == u.pick.cursor {
+			line = lipgloss.NewStyle().Foreground(lipgloss.Color("#ffffff")).Background(colAccent).Render(line)
+		} else {
+			line = lipgloss.NewStyle().Foreground(colLight).Render(line)
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, "", styleHint.Render("↑/↓ to choose · Enter to resume · Esc to cancel"))
+
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colAccent).
+		Padding(1, 2).
+		Width(u.width - 4).
+		Height(u.height - 2).
+		Render(strings.Join(lines, "\n"))
 }
 
 // header is the big LOLA banner plus the model line.

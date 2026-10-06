@@ -122,6 +122,31 @@ See exactly what the model saw, after a run:
 lola --task "..." --model gpt-oss:20b-cloud --debug
 ```
 
+### The terminal interface
+
+For a full-screen interface instead of command-line flags:
+
+```sh
+lola --tui --model gpt-oss:20b-cloud
+```
+
+You get a header, a status bar showing the mounted plugins and the model, a
+transcript you can scroll (arrows, Page Up/Down, or the mouse wheel), and a live
+view of what the agent is doing. Tab moves focus between the input and the
+transcript; Ctrl+C quits.
+
+Inside it, a line starting with `/` is a command:
+
+| Command | What it does |
+|---|---|
+| `/help` | List the commands |
+| `/new` | Start a new session |
+| `/sessions` | List saved sessions |
+| `/resume` | Pick a session to continue, from a list |
+| `/pin` | Pin the current session |
+| `/archive` | Archive the current session |
+| `/delete <id>` | Delete a session |
+
 ### Flags
 
 | Flag | What it does |
@@ -129,6 +154,7 @@ lola --task "..." --model gpt-oss:20b-cloud --debug
 | `--task` | Run the agent loop on a task, to completion |
 | `--then` | A follow-up task in the same conversation (repeatable) |
 | `--prompt` | Ask the model one question, no tools |
+| `--tui` | Full-screen terminal interface |
 | `--model` | Which model to use (default `gemma4:cloud`) |
 | `--base-url` | Point at a different OpenAI-compatible endpoint |
 | `--config` | Which plugin config to load (default `lola.yaml`) |
@@ -198,9 +224,9 @@ go test ./...
 
 The core works: the agent loop, the model seam, the tool registry, and the
 config-driven tree. You can give it a task and watch it use tools to answer, a
-conversation carries across tasks so the agent remembers what was said, and
-sessions save to disk so a conversation can be resumed later.
+conversation carries across tasks so the agent remembers what was said, sessions
+save to disk so a conversation can be resumed later, and there is a full-screen
+terminal interface with its own session management.
 
-Next up is a terminal frontend. A first attempt was reverted: its full-screen
-mode had no scrollback. The other thing it got wrong — no conversation history —
-is now fixed, in the loop and on disk.
+Still to come: giving the agent a defined workspace, so its file tools write to
+one place instead of wherever it is run from.
