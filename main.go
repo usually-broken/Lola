@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/session"
 	"github.com/usually-broken/lola/core/tools"
+	"github.com/usually-broken/lola/core/workspace"
 	"github.com/usually-broken/lola/plugins/agentloop"
 	"github.com/usually-broken/lola/plugins/openai"
 
@@ -33,6 +35,8 @@ func main() {
 	baseURL := flag.String("base-url", "", "OpenAI-compatible endpoint (default: local Ollama)")
 	configPath := flag.String("config", config.DefaultPath, "path to the plugin config file")
 	tuiMode := flag.Bool("tui", false, "full-screen terminal interface")
+	var workspaceFlag repeatableFlag
+	flag.Var(&workspaceFlag, "workspace", "a directory the agent's file tools may touch (repeatable; defaults to the home workspace)")
 	toolName := flag.String("tool", "", "run one tool by name instead of calling a model")
 	toolArgs := flag.String("tool-args", "{}", "JSON arguments for -tool")
 	listTools := flag.Bool("tools", false, "list the registered tools and exit")
@@ -63,7 +67,15 @@ func main() {
 	}
 
 	toolRegistry := tools.New()
-	tree, err := cfg.Build(plugin.Deps{Tools: toolRegistry})
+
+	// The workspace: where the agent's file tools may touch. Flags win, then
+	// the config, then the default home workspace.
+	roots, err := resolveWorkspace(workspaceFlag, cfg.Workspace)
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+
+	tree, err := cfg.Build(plugin.Deps{Tools: toolRegistry, Workspace: roots})
 	if err != nil {
 		log.Fatalf("failed to build tree: %v", err)
 	}
@@ -74,6 +86,7 @@ func main() {
 	}()
 
 	fmt.Println("mounted:", strings.Join(tree.Names(), ", "))
+	fmt.Println("workspace:", strings.Join(roots.Dirs(), ", "))
 
 	// The TUI frontend, when asked for. It is a plugin too, reached through
 	// the tree like everything else.
@@ -228,6 +241,23 @@ func (r *repeatableFlag) String() string { return strings.Join(*r, ", ") }
 func (r *repeatableFlag) Set(v string) error {
 	*r = append(*r, v)
 	return nil
+}
+
+// resolveWorkspace picks the roots the agent's file tools may touch: the flags
+// if any were given, else the config, else the default home workspace.
+func resolveWorkspace(flags []string, fromConfig []string) (*workspace.Roots, error) {
+	switch {
+	case len(flags) > 0:
+		return workspace.New(flags...)
+	case len(fromConfig) > 0:
+		return workspace.New(fromConfig...)
+	default:
+		dir := home.WorkspaceDir()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("workspace: create default workspace: %w", err)
+		}
+		return workspace.New(dir)
+	}
 }
 
 // sessionsDir is where sessions live: the home directory's sessions folder, so

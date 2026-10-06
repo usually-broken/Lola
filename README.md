@@ -155,6 +155,7 @@ Inside it, a line starting with `/` is a command:
 | `--then` | A follow-up task in the same conversation (repeatable) |
 | `--prompt` | Ask the model one question, no tools |
 | `--tui` | Full-screen terminal interface |
+| `--workspace` | A directory the file tools may touch (repeatable) |
 | `--model` | Which model to use (default `gemma4:cloud`) |
 | `--base-url` | Point at a different OpenAI-compatible endpoint |
 | `--config` | Which plugin config to load (default `lola.yaml`) |
@@ -181,6 +182,31 @@ plugins:
 ```
 
 Add a line to mount a plugin. Delete a line to drop it. The config decides.
+
+## The workspace
+
+The agent's file tools can only touch certain directories. What they can reach
+is set in `lola.yaml`, overridable per run:
+
+```yaml
+workspace:
+  - ~/.lola/workspace
+  - ~/some-project
+```
+
+Or on the command line:
+
+```sh
+lola --workspace ~/lola-arcade --task "fix the bug in traffic"
+```
+
+Anything outside those roots is refused, including through a symlink. Leave it
+out entirely and the default workspace (`~/.lola/workspace`) is used, so the
+agent cannot touch anything else by accident.
+
+**Note:** this bounds the file tools (`read_file`, `write_file`). It does not
+bound `run_shell` — a shell command can reach wherever a shell can reach. That
+is governed by approval instead, in a later change.
 
 ## Layout
 
@@ -225,8 +251,9 @@ go test ./...
 The core works: the agent loop, the model seam, the tool registry, and the
 config-driven tree. You can give it a task and watch it use tools to answer, a
 conversation carries across tasks so the agent remembers what was said, sessions
-save to disk so a conversation can be resumed later, and there is a full-screen
-terminal interface with its own session management.
+save to disk so a conversation can be resumed later, there is a full-screen
+terminal interface with its own session management, and the file tools are
+bounded to a workspace you set.
 
-Still to come: giving the agent a defined workspace, so its file tools write to
-one place instead of wherever it is run from.
+Still to come: an approval system for dangerous actions — deleting, and editing
+the harness's own source — so the shell and the risky cases stop and ask first.

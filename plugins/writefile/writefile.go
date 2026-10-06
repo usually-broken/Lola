@@ -12,21 +12,26 @@ import (
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/tools"
+	"github.com/usually-broken/lola/core/workspace"
 )
 
 func init() {
 	plugin.Register("write_file", func(d plugin.Deps) (core.Plugin, error) {
-		return New(d.Tools), nil
+		return New(d.Tools, d.Workspace), nil
 	})
 }
 
 // Plugin is the write_file tool, mounted into the tree like any other plugin.
 type Plugin struct {
-	registry *tools.Registry
+	registry  *tools.Registry
+	workspace *workspace.Roots
 }
 
-// New returns the plugin wired to a tool registry.
-func New(reg *tools.Registry) *Plugin { return &Plugin{registry: reg} }
+// New returns the plugin wired to a tool registry and, optionally, a set of
+// allowed roots. A nil workspace means no bounding.
+func New(reg *tools.Registry, ws *workspace.Roots) *Plugin {
+	return &Plugin{registry: reg, workspace: ws}
+}
 
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "write_file" }
@@ -66,6 +71,12 @@ func (p *Plugin) Run(_ context.Context, raw json.RawMessage) (string, error) {
 	}
 	if a.Path == "" {
 		return "", fmt.Errorf("write_file: path is required")
+	}
+
+	if p.workspace != nil {
+		if err := p.workspace.Check(a.Path); err != nil {
+			return "", fmt.Errorf("write_file: %w", err)
+		}
 	}
 
 	if dir := filepath.Dir(a.Path); dir != "" && dir != "." {

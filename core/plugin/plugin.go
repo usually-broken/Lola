@@ -18,6 +18,7 @@ import (
 
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/tools"
+	"github.com/usually-broken/lola/core/workspace"
 )
 
 // Deps is what a factory is handed when it builds a plugin. It carries the
@@ -26,6 +27,10 @@ import (
 type Deps struct {
 	// Tools is the tool registry, for plugins that contribute tools.
 	Tools *tools.Registry
+
+	// Workspace is the roots a plugin's file tools may touch. Nil means no
+	// bounding is configured.
+	Workspace *workspace.Roots
 }
 
 // Factory builds one plugin from Deps.

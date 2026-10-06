@@ -21,6 +21,10 @@ const DefaultPath = "lola.yaml"
 type Config struct {
 	// Plugins is the list of plugin names to mount, in mount order.
 	Plugins []string
+
+	// Workspace is the list of directories an agent's file tools may touch.
+	// Empty means no workspace is configured.
+	Workspace []string
 }
 
 // Load reads and parses the config at path.
@@ -56,15 +60,19 @@ func LoadResolved(path string) (*Config, error) {
 
 // Parse reads a Config from raw YAML.
 //
-// The format is deliberately tiny — a single `plugins:` list — so the file
-// stays obvious to edit and there is no hidden behaviour:
+// The format is deliberately tiny — a `plugins:` list and an optional
+// `workspace:` list — so the file stays obvious to edit and there is no hidden
+// behaviour:
 //
 //	plugins:
 //	  - greet
 //	  - read_file
+//
+//	workspace:
+//	  - ~/.lola/workspace
 func Parse(data []byte) (*Config, error) {
 	cfg := &Config{}
-	inPlugins := false
+	section := "" // which list we are inside: "plugins", "workspace", or ""
 
 	for n, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimRight(raw, " 	\r")
@@ -77,18 +85,25 @@ func Parse(data []byte) (*Config, error) {
 
 		switch {
 		case strings.HasPrefix(trimmed, "plugins:"):
-			inPlugins = true
+			section = "plugins"
+
+		case strings.HasPrefix(trimmed, "workspace:"):
+			section = "workspace"
 
 		case strings.HasPrefix(trimmed, "- "):
-			if !inPlugins {
-				return nil, fmt.Errorf("config: line %d: list item outside a plugins: block", n+1)
+			if section == "" {
+				return nil, fmt.Errorf("config: line %d: list item outside a plugins: or workspace: block", n+1)
 			}
-			name := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
-			name = strings.Trim(name, `"'`)
-			if name == "" {
-				return nil, fmt.Errorf("config: line %d: empty plugin name", n+1)
+			value := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
+			value = strings.Trim(value, `"'`)
+			if value == "" {
+				return nil, fmt.Errorf("config: line %d: empty value", n+1)
 			}
-			cfg.Plugins = append(cfg.Plugins, name)
+			if section == "plugins" {
+				cfg.Plugins = append(cfg.Plugins, value)
+			} else {
+				cfg.Workspace = append(cfg.Workspace, value)
+			}
 
 		default:
 			return nil, fmt.Errorf("config: line %d: unexpected %q", n+1, trimmed)
