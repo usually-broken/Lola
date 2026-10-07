@@ -81,7 +81,8 @@ func main() {
 	// installed on the tool registry, so the decision is made in code before
 	// any tool call, not asked of the model.
 	guardRules := guard.Default(home.Dir(), *sourceDir)
-	toolRegistry.SetGate(guard.NewGate(guardRules, guard.RefuseAll{}))
+	gate := guard.NewGate(guardRules, guard.RefuseAll{})
+	toolRegistry.SetGate(gate)
 
 	tree, err := cfg.Build(plugin.Deps{Tools: toolRegistry, Workspace: roots})
 	if err != nil {
@@ -106,6 +107,11 @@ func main() {
 		fe, err := frontendFromTree(tree)
 		if err != nil {
 			log.Fatalf("%v", err)
+		}
+		// A frontend that can ask a person takes over approval; otherwise the
+		// refuse-all default stays.
+		if ap, ok := fe.(interface{ Approver() guard.Approver }); ok {
+			gate.SetApprover(ap.Approver())
 		}
 		if err := fe.Run(context.Background(), rt); err != nil {
 			log.Fatalf("tui: %v", err)

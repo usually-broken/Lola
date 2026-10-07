@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // Decision is what the guard says about a tool call.
@@ -277,6 +278,8 @@ var _ Policy = (*Rules)(nil)
 // no approver is supplied, or it returns Unavailable, the call is refused. That
 // is what makes the command line safe by default.
 type Gate struct {
+	mu sync.RWMutex
+
 	Policy   Policy
 	Approver Approver
 
@@ -289,6 +292,21 @@ type Gate struct {
 // every gated call.
 func NewGate(p Policy, a Approver) *Gate {
 	return &Gate{Policy: p, Approver: a}
+}
+
+// SetApprover swaps the approver. A frontend that can put a question to a
+// person calls this before it runs, replacing the refuse-all default.
+func (g *Gate) SetApprover(a Approver) {
+	g.mu.Lock()
+	g.Approver = a
+	g.mu.Unlock()
+}
+
+// currentApprover reads the approver under the lock.
+func (g *Gate) currentApprover() Approver {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.Approver
 }
 
 // Check implements the tools registry's gate.
@@ -311,13 +329,14 @@ func (g *Gate) Check(ctx context.Context, toolName string, args json.RawMessage)
 
 	// Ask.
 	request := Describe(toolName, args)
-	if g.Approver == nil {
+	approver := g.currentApprover()
+	if approver == nil {
 		reason := fmt.Sprintf("%s needs approval, and there is nobody to ask", request)
 		g.report(toolName, decision, reason)
 		return false, reason
 	}
 
-	switch g.Approver.Approve(ctx, request) {
+	switch approver.Approve(ctx, request) {
 	case Approved:
 		g.report(toolName, decision, "approved")
 		return true, ""
