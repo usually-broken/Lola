@@ -53,6 +53,11 @@ func (p *Plugin) Frontend() frontend.Frontend { return &ui{approver: p.approver}
 // harness installs it, so gated tool calls ask the person in the interface.
 func (p *Plugin) Approver() guard.Approver { return p.approver }
 
+// Approver on the interface itself. The harness reaches the frontend, not the
+// plugin, so the seam has to be visible from here too — without it the guard
+// never asks and gated calls are just refused.
+func (u *ui) Approver() guard.Approver { return u.approver }
+
 // stepWatcher is implemented by agent loops that can report their steps live.
 type stepWatcher interface {
 	RunWatched(ctx context.Context, provider llm.Provider, model, task string, onStep func(llm.ToolCall)) (agent.Result, error)

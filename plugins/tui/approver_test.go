@@ -122,6 +122,22 @@ func TestApprovalMsgRaisesThePrompt(t *testing.T) {
 	}
 }
 
+// TestFrontendExposesAnApprover guards the wiring: the harness reaches the
+// frontend (not the plugin) for the approver, so if this is missing the guard
+// silently falls back to refusing everything.
+func TestFrontendExposesAnApprover(t *testing.T) {
+	p := &Plugin{approver: newApprover()}
+	fe := p.Frontend()
+
+	ap, ok := fe.(interface{ Approver() guard.Approver })
+	if !ok {
+		t.Fatal("the TUI frontend must expose Approver(), or the guard never asks")
+	}
+	if ap.Approver() == nil {
+		t.Fatal("the exposed approver must not be nil")
+	}
+}
+
 // TestGateAndApproverEndToEnd wires the real gate to the real approver and
 // proves the chain: the gate blocks on a gated call, the question reaches the
 // approver, and the answer lets the call proceed.
