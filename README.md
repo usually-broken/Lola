@@ -147,6 +147,10 @@ Inside it, a line starting with `/` is a command:
 | `/archive` | Archive the current session |
 | `/delete <id>` | Delete a session |
 
+These are registered, not baked into the interface: a plugin can contribute its
+own command and it shows up in `/help` and works, with nothing else changed to
+make it appear.
+
 ### Flags
 
 | Flag | What it does |
