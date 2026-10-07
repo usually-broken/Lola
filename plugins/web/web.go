@@ -1,0 +1,346 @@
+// Package web is the browser frontend: the harness served as a web page.
+//
+// It is a frontend plugin like the TUI, implementing the same seam. It knows
+// nothing about how the agent loop, the tools, the sessions or the guard work
+// — it is handed a Runtime and speaks HTTP instead of drawing a terminal.
+//
+// The page talks to it over Server-Sent Events, so a run's steps arrive as
+// they happen rather than all at the end.
+package web
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/agent"
+	"github.com/usually-broken/lola/core/frontend"
+	"github.com/usually-broken/lola/core/llm"
+	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/session"
+)
+
+//go:embed index.html
+var assets embed.FS
+
+// DefaultAddr is where the interface listens when nothing else is set. It is
+// loopback only: the interface is for this machine, not the network.
+const DefaultAddr = "127.0.0.1:8765"
+
+func init() {
+	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
+		return &Plugin{addr: DefaultAddr}, nil
+	})
+}
+
+// Plugin serves the harness as a web page.
+type Plugin struct {
+	addr string
+}
+
+// Name identifies this plugin.
+func (p *Plugin) Name() string { return "web" }
+
+// Setup has nothing to do until the interface is actually run.
+func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
+
+// Frontend returns the seam this plugin contributes: a browser frontend.
+func (p *Plugin) Frontend() frontend.Frontend { return &ui{addr: p.addr} }
+
+// SetAddr changes where the interface will listen. It must be called before
+// the frontend is run.
+func (p *Plugin) SetAddr(addr string) { p.addr = addr }
+
+// ui is the browser frontend itself.
+type ui struct {
+	addr  string
+	rt    frontend.Runtime
+	store *session.Store
+
+	mu      sync.Mutex
+	clients map[chan event]struct{}
+	busy    bool
+	current string
+}
+
+// event is one thing sent to the browser over the stream.
+type event struct {
+	Kind string `json:"kind"`
+	Text string `json:"text,omitempty"`
+	Tool string `json:"tool,omitempty"`
+	Busy bool   `json:"busy,omitempty"`
+}
+
+// Run serves the interface until the context is cancelled.
+func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
+	u.rt = rt
+	u.store = session.NewStore(rt.SessionsDir)
+	u.clients = make(map[chan event]struct{})
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", u.index)
+	mux.HandleFunc("/api/state", u.state)
+	mux.HandleFunc("/api/events", u.events)
+	mux.HandleFunc("/api/send", u.send)
+	mux.HandleFunc("/api/sessions", u.sessions)
+
+	srv := &http.Server{
+		Addr:              u.addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+	}()
+
+	log.Printf("web interface on http://%s", u.addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("web: %w", err)
+	}
+	return nil
+}
+
+// --- pages and data -------------------------------------------------------
+
+func (u *ui) index(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	page, err := assets.ReadFile("index.html")
+	if err != nil {
+		http.Error(w, "web: page missing", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(page)
+}
+
+// stateResponse is what the status bar needs.
+type stateResponse struct {
+	Model       string   `json:"model"`
+	Plugins     []string `json:"plugins"`
+	ConfigPath  string   `json:"configPath"`
+	SessionsDir string   `json:"sessionsDir"`
+	Workspace   []string `json:"workspace"`
+	Session     string   `json:"session"`
+	Busy        bool     `json:"busy"`
+}
+
+func (u *ui) state(w http.ResponseWriter, r *http.Request) {
+	s := stateResponse{
+		Model:       u.rt.Model,
+		Plugins:     u.rt.Plugins,
+		ConfigPath:  u.rt.ConfigPath,
+		SessionsDir: u.rt.SessionsDir,
+		Session:     u.current,
+	}
+	if u.rt.Workspace != nil {
+		s.Workspace = u.rt.Workspace.Dirs()
+	}
+
+	u.mu.Lock()
+	s.Busy = u.busy
+	u.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(s)
+}
+
+// sessionsResponse is one row in the session list.
+type sessionRow struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Updated string `json:"updated"`
+	Pinned  bool   `json:"pinned"`
+	Count   int    `json:"count"`
+}
+
+func (u *ui) sessions(w http.ResponseWriter, r *http.Request) {
+	list, err := u.store.List()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	rows := make([]sessionRow, 0, len(list))
+	for _, s := range list {
+		rows = append(rows, sessionRow{
+			ID:      s.ID,
+			Title:   s.Title,
+			Updated: s.Updated.Format(time.RFC3339),
+			Pinned:  s.Pinned,
+			Count:   len(s.Messages),
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(rows)
+}
+
+// --- the live stream ------------------------------------------------------
+
+// events holds the connection open and pushes events down it. That is what
+// makes a run's steps appear as they happen.
+func (u *ui) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "web: streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	ch := make(chan event, 64)
+	u.addClient(ch)
+	defer u.removeClient(ch)
+
+	u.push(ch, event{Kind: "ready"})
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev := <-ch:
+			payload, err := json.Marshal(ev)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(w, "data: %s\n\n", payload)
+			flusher.Flush()
+		}
+	}
+}
+
+// --- sending a message ----------------------------------------------------
+
+type sendRequest struct {
+	Text string `json:"text"`
+}
+
+func (u *ui) send(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req sendRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+	text := strings.TrimSpace(req.Text)
+	if text == "" {
+		http.Error(w, "web: empty message", http.StatusBadRequest)
+		return
+	}
+
+	// One run at a time: the agent holds a conversation, so two at once would
+	// interleave into nonsense.
+	u.mu.Lock()
+	if u.busy {
+		u.mu.Unlock()
+		http.Error(w, "web: already running", http.StatusConflict)
+		return
+	}
+	u.busy = true
+	u.mu.Unlock()
+
+	u.broadcast(event{Kind: "user", Text: text})
+	u.broadcast(event{Kind: "busy", Busy: true})
+
+	go u.run(text)
+
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// run drives one task and reports what happened.
+func (u *ui) run(task string) {
+	defer func() {
+		u.mu.Lock()
+		u.busy = false
+		u.mu.Unlock()
+		u.broadcast(event{Kind: "busy", Busy: false})
+	}()
+
+	ctx := context.Background()
+	onStep := func(call llm.ToolCall) {
+		u.broadcast(event{Kind: "step", Tool: call.Name, Text: string(call.Arguments)})
+	}
+
+	var res agent.Result
+	var err error
+
+	// The loop can report each tool call as it happens, which is what makes
+	// the transcript live rather than a single lump at the end.
+	if w, ok := u.rt.Agent.(interface {
+		RunWatched(context.Context, llm.Provider, string, string, func(llm.ToolCall)) (agent.Result, error)
+	}); ok {
+		res, err = w.RunWatched(ctx, u.rt.Provider, u.rt.Model, task, onStep)
+	} else {
+		res, err = u.rt.Agent.Run(ctx, u.rt.Provider, u.rt.Model, task)
+	}
+
+	if err != nil {
+		u.broadcast(event{Kind: "error", Text: err.Error()})
+		return
+	}
+	u.broadcast(event{Kind: "answer", Text: res.Content})
+}
+
+// --- connected clients ----------------------------------------------------
+
+func (u *ui) addClient(ch chan event) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.clients[ch] = struct{}{}
+}
+
+func (u *ui) removeClient(ch chan event) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	delete(u.clients, ch)
+}
+
+// broadcast sends an event to every open browser.
+func (u *ui) broadcast(ev event) {
+	u.mu.Lock()
+	clients := make([]chan event, 0, len(u.clients))
+	for ch := range u.clients {
+		clients = append(clients, ch)
+	}
+	u.mu.Unlock()
+
+	for _, ch := range clients {
+		u.push(ch, ev)
+	}
+}
+
+// push never blocks: a browser that has stopped reading loses events rather
+// than holding the agent up.
+func (u *ui) push(ch chan event, ev event) {
+	select {
+	case ch <- ev:
+	default:
+	}
+}
+
+// ensure the interface really is a frontend and a plugin
+var (
+	_ core.Plugin       = (*Plugin)(nil)
+	_ frontend.Frontend = (*ui)(nil)
+)

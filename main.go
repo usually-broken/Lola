@@ -41,6 +41,8 @@ func main() {
 	baseURL := flag.String("base-url", "", "OpenAI-compatible endpoint (default: local Ollama)")
 	configPath := flag.String("config", config.DefaultPath, "path to the plugin config file")
 	tuiMode := flag.Bool("tui", false, "full-screen terminal interface")
+	webMode := flag.Bool("web", false, "serve the browser interface")
+	webAddr := flag.String("web-addr", "127.0.0.1:8765", "address for the browser interface")
 	var workspaceFlag repeatableFlag
 	flag.Var(&workspaceFlag, "workspace", "a directory the agent's file tools may touch (repeatable; defaults to the home workspace)")
 	sourceDir := flag.String("source", "", "where the harness's own source lives, so editing it needs approval")
@@ -115,12 +117,23 @@ func main() {
 
 	// The TUI frontend, when asked for. It is a plugin too, reached through
 	// the tree like everything else.
-	if *tuiMode {
+	if *tuiMode || *webMode {
+		name := "tui"
+		if *webMode {
+			name = "web"
+		}
+		// A browser frontend needs to know where to listen, and it needs to
+		// hear that before its Frontend() is taken.
+		if p, ok := tree.Get(name); ok {
+			if w, ok := p.(interface{ SetAddr(string) }); ok {
+				w.SetAddr(*webAddr)
+			}
+		}
 		rt, err := buildRuntime(tree, toolRegistry, roots, guardRules, *model, *configPath, *baseURL)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
-		fe, err := frontendFromTree(tree)
+		fe, err := frontendFromTree(tree, name)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -297,14 +310,14 @@ func sessionsDir() string {
 }
 
 // frontendFromTree pulls the TUI frontend out of the mounted tree.
-func frontendFromTree(tree *config.Tree) (frontend.Frontend, error) {
-	p, ok := tree.Get("tui")
+func frontendFromTree(tree *config.Tree, name string) (frontend.Frontend, error) {
+	p, ok := tree.Get(name)
 	if !ok {
-		return nil, fmt.Errorf("no frontend mounted: add 'tui' to %s", config.DefaultPath)
+		return nil, fmt.Errorf("no %s frontend mounted: add '%s' to %s", name, name, config.DefaultPath)
 	}
 	f, ok := p.(interface{ Frontend() frontend.Frontend })
 	if !ok {
-		return nil, fmt.Errorf("mounted tui plugin is not a frontend")
+		return nil, fmt.Errorf("mounted %s plugin is not a frontend", name)
 	}
 	return f.Frontend(), nil
 }
