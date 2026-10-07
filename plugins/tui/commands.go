@@ -105,6 +105,58 @@ func (u *ui) registerCommands() {
 				return "Deleted session " + args[0] + ".", nil
 			},
 		},
+		{
+			Name:        "model",
+			Usage:       "/model [name]",
+			Description: "show or change the model",
+			Run: func(args []string) (string, error) {
+				if len(args) == 0 {
+					return "model: " + u.rt.Model, nil
+				}
+				u.rt.Model = args[0]
+				return "model is now " + args[0], nil
+			},
+		},
+		{
+			Name:        "workspace",
+			Usage:       "/workspace [dir ...]",
+			Description: "show or change where the agent may write",
+			Run: func(args []string) (string, error) {
+				if u.rt.Workspace == nil {
+					return "no workspace is configured", nil
+				}
+				if len(args) == 0 {
+					dirs := u.rt.Workspace.Dirs()
+					if len(dirs) == 0 {
+						return "no workspace is configured", nil
+					}
+					return "workspace:\n  " + strings.Join(dirs, "\n  "), nil
+				}
+				if err := u.rt.Workspace.Set(args...); err != nil {
+					return "", err
+				}
+				return "workspace is now:\n  " + strings.Join(u.rt.Workspace.Dirs(), "\n  "), nil
+			},
+		},
+		{
+			Name:        "source",
+			Usage:       "/source [dir]",
+			Description: "show or change where the harness's own source lives",
+			Run: func(args []string) (string, error) {
+				if u.rt.Guard == nil {
+					return "no guard is configured", nil
+				}
+				if len(args) == 0 {
+					src := u.rt.Guard.SourceOf()
+					if src == "" {
+						return "no source is set, so editing your own code is not gated", nil
+					}
+					return "source: " + src, nil
+				}
+				u.rt.Guard.SetSource(args[0])
+				return "source is now " + args[0], nil
+			},
+		},
 	}
 
 	for _, c := range defs {

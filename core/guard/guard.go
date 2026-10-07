@@ -83,6 +83,10 @@ type Policy interface {
 // It refuses the harness's own private state outright, and gates the things a
 // person should consent to. Everything else is allowed.
 type Rules struct {
+	// mu guards the lists, since the interface can change the source while the
+	// agent's tools are checking them.
+	mu sync.RWMutex
+
 	// Protected are paths that may never be touched, whatever the user says.
 	// The session store and profiles live here.
 	Protected []string
@@ -115,10 +119,8 @@ func Default(homeDir, sourceDir string) *Rules {
 			"chmod", "chown", "sudo", "kill", "pkill", "truncate",
 		},
 	}
-	if sourceDir != "" {
-		// The whole source tree: its config and its plugins live within it.
-		r.Gated = append(r.Gated, sourceDir)
-	}
+	// The whole source tree is gated, when we know where it is.
+	r.Source = sourceDir
 	return r
 }
 
@@ -142,18 +144,36 @@ func FromSpec(homeDir, sourceDir string, spec Spec) *Rules {
 	}
 	if len(spec.Gated) > 0 {
 		r.Gated = spec.Gated
-		if sourceDir != "" {
-			r.Gated = append(r.Gated, sourceDir)
-		}
 	}
 	if len(spec.Dangerous) > 0 {
 		r.Dangerous = spec.Dangerous
 	}
+	// The source stays gated whatever the spec says: editing your own source is
+	// the one thing not to lose the guard on.
+	r.Source = sourceDir
 	return r
+}
+
+// SetSource changes where the harness's own source lives, at runtime. An empty
+// string disarms the rule.
+func (r *Rules) SetSource(dir string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.Source = dir
+}
+
+// SourceOf returns the configured source directory, if any.
+func (r *Rules) SourceOf() string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.Source
 }
 
 // Check decides on a tool call.
 func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
 	switch toolName {
 	case "write_file", "read_file":
 		path := stringField(args, "path")
