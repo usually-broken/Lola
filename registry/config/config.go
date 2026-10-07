@@ -25,6 +25,17 @@ type Config struct {
 	// Workspace is the list of directories an agent's file tools may touch.
 	// Empty means no workspace is configured.
 	Workspace []string
+
+	// Guard is the guard policy, if the config supplies one.
+	Guard GuardSpec
+}
+
+// GuardSpec is the guard policy a config can set. Each list, when non-empty,
+// replaces the corresponding built-in default.
+type GuardSpec struct {
+	Protected []string
+	Gated     []string
+	Dangerous []string
 }
 
 // Load reads and parses the config at path.
@@ -72,7 +83,7 @@ func LoadResolved(path string) (*Config, error) {
 //	  - ~/.lola/workspace
 func Parse(data []byte) (*Config, error) {
 	cfg := &Config{}
-	section := "" // which list we are inside: "plugins", "workspace", or ""
+	section, sub := "", "" // the list block, and inside a guard block its sub-list
 
 	for n, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimRight(raw, " 	\r")
@@ -85,24 +96,42 @@ func Parse(data []byte) (*Config, error) {
 
 		switch {
 		case strings.HasPrefix(trimmed, "plugins:"):
-			section = "plugins"
+			section, sub = "plugins", ""
 
 		case strings.HasPrefix(trimmed, "workspace:"):
-			section = "workspace"
+			section, sub = "workspace", ""
+
+		case strings.HasPrefix(trimmed, "guard:"):
+			section, sub = "guard", ""
+
+		case strings.HasPrefix(trimmed, "protected:"),
+			strings.HasPrefix(trimmed, "gated:"),
+			strings.HasPrefix(trimmed, "dangerous:"):
+			if section != "guard" {
+				return nil, fmt.Errorf("config: line %d: %q is only valid inside a guard: block", n+1, trimmed)
+			}
+			sub = strings.TrimSuffix(trimmed, ":")
 
 		case strings.HasPrefix(trimmed, "- "):
-			if section == "" {
-				return nil, fmt.Errorf("config: line %d: list item outside a plugins: or workspace: block", n+1)
+			if section == "" || (section == "guard" && sub == "") {
+				return nil, fmt.Errorf("config: line %d: list item outside a list block", n+1)
 			}
 			value := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
-			value = strings.Trim(value, `"'`)
+			value = strings.Trim(value, `"'"`)
 			if value == "" {
 				return nil, fmt.Errorf("config: line %d: empty value", n+1)
 			}
-			if section == "plugins" {
+			switch {
+			case section == "plugins":
 				cfg.Plugins = append(cfg.Plugins, value)
-			} else {
+			case section == "workspace":
 				cfg.Workspace = append(cfg.Workspace, value)
+			case sub == "protected":
+				cfg.Guard.Protected = append(cfg.Guard.Protected, value)
+			case sub == "gated":
+				cfg.Guard.Gated = append(cfg.Guard.Gated, value)
+			case sub == "dangerous":
+				cfg.Guard.Dangerous = append(cfg.Guard.Dangerous, value)
 			}
 
 		default:

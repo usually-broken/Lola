@@ -80,7 +80,11 @@ func main() {
 	// The guard: what may run, what needs consent, what is refused. It is
 	// installed on the tool registry, so the decision is made in code before
 	// any tool call, not asked of the model.
-	guardRules := guard.Default(home.Dir(), *sourceDir)
+	guardRules := guard.FromSpec(home.Dir(), *sourceDir, guard.Spec{
+		Protected: cfg.Guard.Protected,
+		Gated:     cfg.Guard.Gated,
+		Dangerous: cfg.Guard.Dangerous,
+	})
 	gate := guard.NewGate(guardRules, guard.RefuseAll{})
 	toolRegistry.SetGate(gate)
 
