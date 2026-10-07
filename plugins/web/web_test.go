@@ -12,6 +12,7 @@ import (
 
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/frontend"
+	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/session"
 )
@@ -54,11 +55,14 @@ func (a *failingAgent) Run(context.Context, llm.Provider, string, string) (agent
 
 func newUI(t *testing.T, ag agent.Agent) *ui {
 	t.Helper()
-	return &ui{
+	u := &ui{
 		rt:      frontend.Runtime{Agent: ag, Model: "test-model", Plugins: []string{"a", "b"}, SessionsDir: t.TempDir()},
 		store:   session.NewStore(t.TempDir()),
 		clients: make(map[chan event]struct{}),
+		pending: make(map[string]chan guard.Approval),
 	}
+	u.registerCommands()
+	return u
 }
 
 // --- the page --------------------------------------------------------------
@@ -340,6 +344,197 @@ func TestASlowClientDoesNotBlockTheRun(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("broadcast blocked on a client that stopped reading")
+	}
+}
+
+// --- approvals -------------------------------------------------------------
+
+func TestApproveAsksTheBrowserThenTakesTheAnswer(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+
+	ch := make(chan event, 8)
+	u.addClient(ch)
+	defer u.removeClient(ch)
+
+	returned := make(chan guard.Approval, 1)
+	go func() { returned <- u.Approve(context.Background(), "write to lola.yaml") }()
+
+	question := waitFor(t, ch, "approval")
+	if question.Text != "write to lola.yaml" {
+		t.Errorf("question = %q", question.Text)
+	}
+	if question.ID == "" {
+		t.Fatal("a question needs an id so the answer can be matched to it")
+	}
+
+	rec := httptest.NewRecorder()
+	u.approve(rec, httptest.NewRequest(http.MethodPost, "/api/approve",
+		strings.NewReader(`{"id":"`+question.ID+`","allow":true}`)))
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202", rec.Code)
+	}
+
+	select {
+	case got := <-returned:
+		if got != guard.Approved {
+			t.Fatalf("answer = %v, want Approved", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Approve never returned")
+	}
+}
+
+func TestApproveCarriesADenial(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+
+	ch := make(chan event, 8)
+	u.addClient(ch)
+	defer u.removeClient(ch)
+
+	returned := make(chan guard.Approval, 1)
+	go func() { returned <- u.Approve(context.Background(), "run: rm -rf /") }()
+
+	question := waitFor(t, ch, "approval")
+
+	rec := httptest.NewRecorder()
+	u.approve(rec, httptest.NewRequest(http.MethodPost, "/api/approve",
+		strings.NewReader(`{"id":"`+question.ID+`","allow":false}`)))
+
+	select {
+	case got := <-returned:
+		if got != guard.Denied {
+			t.Fatalf("answer = %v, want Denied", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Approve never returned")
+	}
+}
+
+func TestApproveRefusesWhenNobodyAnswers(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	// nothing is connected and the context is already dead
+	if got := u.Approve(ctx, "anything"); got != guard.Unavailable {
+		t.Fatalf("= %v, want Unavailable so the call is refused", got)
+	}
+}
+
+func TestApproveRejectsAnUnknownQuestion(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+	rec := httptest.NewRecorder()
+
+	u.approve(rec, httptest.NewRequest(http.MethodPost, "/api/approve",
+		strings.NewReader(`{"id":"999","allow":true}`)))
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestApproveNeedsAPost(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+	rec := httptest.NewRecorder()
+
+	u.approve(rec, httptest.NewRequest(http.MethodGet, "/api/approve", nil))
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", rec.Code)
+	}
+}
+
+// --- commands --------------------------------------------------------------
+
+func TestTheSettingsCommandsAreRegistered(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+
+	for _, name := range []string{"help", "model", "workspace", "source"} {
+		if _, ok := u.commands.Get(name); !ok {
+			t.Errorf("/%s should be registered", name)
+		}
+	}
+}
+
+func TestACommandRunsAndIsReported(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+
+	ch := make(chan event, 8)
+	u.addClient(ch)
+	defer u.removeClient(ch)
+
+	rec := httptest.NewRecorder()
+	u.command(rec, httptest.NewRequest(http.MethodPost, "/api/command",
+		strings.NewReader(`{"line":"/model changed-model"}`)))
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202", rec.Code)
+	}
+	if u.rt.Model != "changed-model" {
+		t.Errorf("model = %q, and the command should have changed it", u.rt.Model)
+	}
+	if ev := waitFor(t, ch, "command"); !strings.Contains(ev.Text, "changed-model") {
+		t.Errorf("output = %q", ev.Text)
+	}
+}
+
+func TestHelpListsTheCommands(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+
+	ch := make(chan event, 8)
+	u.addClient(ch)
+	defer u.removeClient(ch)
+
+	rec := httptest.NewRecorder()
+	u.command(rec, httptest.NewRequest(http.MethodPost, "/api/command",
+		strings.NewReader(`{"line":"/help"}`)))
+
+	ev := waitFor(t, ch, "command")
+	for _, want := range []string{"/model", "/workspace", "/source"} {
+		if !strings.Contains(ev.Text, want) {
+			t.Errorf("/help should list %s, got:\n%s", want, ev.Text)
+		}
+	}
+}
+
+func TestAnUnknownCommandIsReported(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+
+	ch := make(chan event, 8)
+	u.addClient(ch)
+	defer u.removeClient(ch)
+
+	rec := httptest.NewRecorder()
+	u.command(rec, httptest.NewRequest(http.MethodPost, "/api/command",
+		strings.NewReader(`{"line":"/nonsense"}`)))
+
+	if ev := waitFor(t, ch, "command"); !strings.Contains(ev.Text, "unknown command") {
+		t.Errorf("output = %q", ev.Text)
+	}
+}
+
+func TestCommandNeedsAPost(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+	rec := httptest.NewRecorder()
+
+	u.command(rec, httptest.NewRequest(http.MethodGet, "/api/command", nil))
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", rec.Code)
+	}
+}
+
+func TestCommandRejectsAnEmptyLine(t *testing.T) {
+	u := newUI(t, &plainAgent{})
+	rec := httptest.NewRecorder()
+
+	u.command(rec, httptest.NewRequest(http.MethodPost, "/api/command",
+		strings.NewReader(`{"line":"   "}`)))
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
 	}
 }
 
