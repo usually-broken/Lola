@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/usually-broken/lola/core/agent"
+	"github.com/usually-broken/lola/core/commands"
 	"github.com/usually-broken/lola/core/frontend"
 	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/home"
@@ -69,6 +70,7 @@ func main() {
 	}
 
 	toolRegistry := tools.New()
+	commandRegistry := commands.New()
 
 	// The workspace: where the agent's file tools may touch. Flags win, then
 	// the config, then the default home workspace.
@@ -88,7 +90,7 @@ func main() {
 	gate := guard.NewGate(guardRules, guard.RefuseAll{})
 	toolRegistry.SetGate(gate)
 
-	tree, err := cfg.Build(plugin.Deps{Tools: toolRegistry, Workspace: roots})
+	tree, err := cfg.Build(plugin.Deps{Tools: toolRegistry, Workspace: roots, Commands: commandRegistry})
 	if err != nil {
 		log.Fatalf("failed to build tree: %v", err)
 	}

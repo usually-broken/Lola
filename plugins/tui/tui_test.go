@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/usually-broken/lola/core/agent"
+	"github.com/usually-broken/lola/core/commands"
 	"github.com/usually-broken/lola/core/frontend"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/session"
@@ -28,6 +29,9 @@ func newTestUI(t *testing.T) *ui {
 		SessionsDir: dir,
 	}
 	u.store = session.NewStore(dir)
+	// The interface's commands, exactly as Run would register them.
+	u.commands = commands.New()
+	u.registerCommands()
 	u.spin = spinner.New()
 	u.spin.Spinner = spinner.Dot
 
@@ -308,6 +312,32 @@ func TestUnknownCommandIsReported(t *testing.T) {
 	u.runCommand("/nonsense")
 	if !strings.Contains(u.content.String(), "unknown command") {
 		t.Errorf("unknown command should be reported:\n%s", u.content.String())
+	}
+}
+
+// TestDiscoveredCommandIsListedAndRuns is the point of the registry: a command
+// registered from elsewhere appears in /help and works, with nothing in the
+// interface changed to know about it.
+func TestDiscoveredCommandIsListedAndRuns(t *testing.T) {
+	u := newTestUI(t)
+
+	err := u.commands.Register(commands.Command{
+		Name:        "ping",
+		Description: "a command from somewhere else",
+		Run:         func([]string) (string, error) { return "pong", nil },
+	})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	u.runCommand("/help")
+	if !strings.Contains(u.content.String(), "/ping") {
+		t.Errorf("/help should list a command it was never told about:\n%s", u.content.String())
+	}
+
+	u.runCommand("/ping")
+	if !strings.Contains(u.content.String(), "pong") {
+		t.Errorf("a discovered command should run:\n%s", u.content.String())
 	}
 }
 

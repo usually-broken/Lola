@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/commands"
 	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/core/workspace"
 )
@@ -31,6 +32,10 @@ type Deps struct {
 	// Workspace is the roots a plugin's file tools may touch. Nil means no
 	// bounding is configured.
 	Workspace *workspace.Roots
+
+	// Commands is the command registry, for plugins that contribute commands
+	// the interface can offer.
+	Commands *commands.Registry
 }
 
 // Factory builds one plugin from Deps.

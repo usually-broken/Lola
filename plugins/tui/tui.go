@@ -22,6 +22,7 @@ import (
 
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/agent"
+	"github.com/usually-broken/lola/core/commands"
 	"github.com/usually-broken/lola/core/frontend"
 	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
@@ -30,14 +31,15 @@ import (
 )
 
 func init() {
-	plugin.Register("tui", func(plugin.Deps) (core.Plugin, error) {
-		return &Plugin{approver: newApprover()}, nil
+	plugin.Register("tui", func(d plugin.Deps) (core.Plugin, error) {
+		return &Plugin{approver: newApprover(), commands: d.Commands}, nil
 	})
 }
 
 // Plugin is the TUI frontend, mounted into the tree like any other plugin.
 type Plugin struct {
 	approver *approver
+	commands *commands.Registry
 }
 
 // Name identifies this plugin.
@@ -47,7 +49,9 @@ func (p *Plugin) Name() string { return "tui" }
 func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
 
 // Frontend returns the seam this plugin contributes: a terminal frontend.
-func (p *Plugin) Frontend() frontend.Frontend { return &ui{approver: p.approver} }
+func (p *Plugin) Frontend() frontend.Frontend {
+	return &ui{approver: p.approver, commands: p.commands}
+}
 
 // Approver returns the consent seam this plugin contributes to the guard. The
 // harness installs it, so gated tool calls ask the person in the interface.
@@ -145,6 +149,9 @@ type ui struct {
 	approver *approver
 	pending  *approvalRequest
 
+	// commands is the registry of slash commands the interface offers.
+	commands *commands.Registry
+
 	// current is the id of the session being continued, empty for a new one.
 	current string
 
@@ -172,7 +179,10 @@ func (u *ui) Run(_ context.Context, rt frontend.Runtime) error {
 
 	u.append(styleHint.Render("Type a task and press Enter. The agent will use its tools and report back."))
 	u.append(styleHint.Render("Scroll with ↑/↓, Page Up/Down, or the mouse wheel. Tab focuses the transcript. Ctrl+C quits."))
-	u.append(styleHint.Render("Commands: /help  /new  /sessions  /resume  /pin  /archive"))
+	// Register the interface's own commands, so /help lists everything on
+	// offer, including whatever a plugin contributed.
+	u.registerCommands()
+	u.append(styleHint.Render("Type /help to see the commands."))
 	u.append("")
 
 	u.program = tea.NewProgram(u, tea.WithAltScreen(), tea.WithMouseCellMotion())
@@ -321,101 +331,12 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return u, tea.Batch(cmds...)
 }
 
-// runCommand handles a /command line.
+// runCommand handles a /command line: it dispatches through the registry, so
+// the commands are whatever has been registered — the interface's own, plus
+// anything a plugin contributed — rather than a list fixed here.
 func (u *ui) runCommand(line string) (tea.Model, tea.Cmd) {
-	fields := strings.Fields(line)
-	cmd := fields[0]
-	args := fields[1:]
-
-	switch cmd {
-	case "/help":
-		u.append(styleHint.Render("Commands:"))
-		u.append(styleHint.Render("  /new              start a new session"))
-		u.append(styleHint.Render("  /sessions         list saved sessions"))
-		u.append(styleHint.Render("  /resume           pick a session to continue"))
-		u.append(styleHint.Render("  /pin [id]         pin the current or named session"))
-		u.append(styleHint.Render("  /archive [id]     archive the current or named session"))
-		u.append(styleHint.Render("  /delete <id>      delete a session"))
-		u.append("")
-
-	case "/new":
-		u.rt.Agent.Reset()
-		u.current = ""
-		u.content.Reset()
-		u.viewport.SetContent("")
-		u.append(styleHint.Render("Started a new session."))
-		u.append("")
-
-	case "/sessions":
-		list, err := u.store.List()
-		if err != nil {
-			u.append(styleErr.Render("error: " + err.Error()))
-			return u, nil
-		}
-		if len(list) == 0 {
-			u.append(styleHint.Render("No saved sessions yet."))
-			return u, nil
-		}
-		for _, s := range list {
-			u.append(u.sessionLine(s))
-		}
-		u.append("")
-
-	case "/resume":
-		list, err := u.store.List()
-		if err != nil {
-			u.append(styleErr.Render("error: " + err.Error()))
-			return u, nil
-		}
-		if len(list) == 0 {
-			u.append(styleHint.Render("No saved sessions to resume."))
-			return u, nil
-		}
-		u.pick = picker{open: true, sessions: list, mode: pickResume}
-		return u, nil
-
-	case "/pin":
-		u.toggleFlag(args, true, "pin")
-	case "/archive":
-		u.toggleFlag(args, true, "archive")
-	case "/delete":
-		if len(args) == 0 {
-			u.append(styleErr.Render("usage: /delete <id>"))
-			return u, nil
-		}
-		if err := u.store.Delete(args[0]); err != nil {
-			u.append(styleErr.Render("error: " + err.Error()))
-			return u, nil
-		}
-		u.append(styleHint.Render("Deleted session " + args[0] + "."))
-
-	default:
-		u.append(styleErr.Render("unknown command: " + cmd + " (try /help)"))
-	}
+	u.dispatch(line)
 	return u, nil
-}
-
-// toggleFlag pins or archives the named session, or the current one.
-func (u *ui) toggleFlag(args []string, on bool, what string) {
-	id := u.current
-	if len(args) > 0 {
-		id = args[0]
-	}
-	if id == "" {
-		u.append(styleErr.Render("no session yet — send a message first, or name one: /" + what + " <id>"))
-		return
-	}
-	var err error
-	if what == "pin" {
-		err = u.store.SetPinned(id, on)
-	} else {
-		err = u.store.SetArchived(id, on)
-	}
-	if err != nil {
-		u.append(styleErr.Render("error: " + err.Error()))
-		return
-	}
-	u.append(styleHint.Render("Session " + id + " " + what + "ned."))
 }
 
 // sessionLine renders one session for a list.
