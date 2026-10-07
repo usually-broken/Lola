@@ -20,7 +20,8 @@ loop. It is small on purpose — the point is what you mount into it.
 
 Out of the box it ships with one model adapter (for any OpenAI-compatible
 endpoint), three tools (`read_file`, `write_file`, `run_shell`), the agent loop,
-and an example plugin. Everything else is something you add.
+a full-screen terminal interface (the `tui` plugin), and an example plugin.
+Everything else is something you add.
 
 ## Requirements
 
@@ -143,9 +144,12 @@ Inside it, a line starting with `/` is a command:
 | `/new` | Start a new session |
 | `/sessions` | List saved sessions |
 | `/resume` | Pick a session to continue, from a list |
-| `/pin` | Pin the current session |
-| `/archive` | Archive the current session |
+| `/pin [id]` | Pin the current or named session |
+| `/archive [id]` | Archive the current or named session |
 | `/delete <id>` | Delete a session |
+| `/model [name]` | Show or change the model |
+| `/workspace [dir ...]` | Show or change where the agent may write |
+| `/source [dir]` | Show or change where the harness's own source lives |
 
 These are registered, not baked into the interface: a plugin can contribute its
 own command and it shows up in `/help` and works, with nothing else changed to
@@ -170,6 +174,7 @@ make it appear.
 | `--tools` | List the registered tools and exit |
 | `--plugins` | List every plugin available to mount and exit |
 | `--tool` / `--tool-args` | Run a single tool directly |
+| `--version` | Print the version and exit |
 | `--debug` | Print the full conversation after an agent run |
 
 ## The tree
@@ -184,6 +189,7 @@ plugins:
   - read_file
   - write_file
   - run_shell
+  - tui
 ```
 
 Add a line to mount a plugin. Delete a line to drop it. The config decides.
@@ -258,11 +264,14 @@ your own source is not something to lose the guard on by accident.
 ## Layout
 
 ```
-core/             the seams — llm, tools, agent, plugin registry, frontends
-plugins/          one directory per plugin
-plugins/all/      blank-imports every plugin so it registers (the catalog)
-registry/config/  reads lola.yaml and builds the tree
-main.go           boots the tree
+core/              the seams — llm, tools, agent, frontend, plugin registry —
+                   plus the guard, the workspace roots, the session store and
+                   the command registry
+plugins/           one directory per plugin
+plugins/all/       blank-imports every plugin so it registers (the catalog)
+registry/config/   reads lola.yaml and builds the tree
+.github/workflows/ CI on every push and pull request; releases on a tag
+main.go            boots the tree
 ```
 
 ## Adding a plugin
@@ -293,6 +302,9 @@ model can call it. See `plugins/greet/` for the smallest complete plugin, and
 go test ./...
 ```
 
+CI runs the same thing — gofmt, vet, build, and the tests with the race
+detector — on Linux, macOS and Windows for every pull request.
+
 ## Status
 
 The core works: the agent loop, the model seam, the tool registry, and the
@@ -302,5 +314,7 @@ save to disk so a conversation can be resumed later, there is a full-screen
 terminal interface with its own session management, and the file tools are
 bounded to a workspace you set.
 
-Still to come: moving the guard's rules into `lola.yaml`, so the policy is
-edited like the plugin list rather than living in code.
+The guard's policy is edited in `lola.yaml` alongside the plugin list, and the
+interface's own commands are registered rather than hardcoded, so a plugin can
+contribute one. Pushing a version tag builds binaries for macOS, Linux and
+Windows and attaches them to a release.
