@@ -103,7 +103,10 @@ func TestCheckNamesTheRoots(t *testing.T) {
 	if err == nil {
 		t.Fatal("Check should fail for a path outside the root")
 	}
-	if !strings.Contains(err.Error(), root) {
+	// Compare against the resolved root: on Windows t.TempDir can hand back a
+	// short 8.3 path while resolution returns the long form, so the raw
+	// directory would never match.
+	if !strings.Contains(err.Error(), r.Dirs()[0]) {
 		t.Fatalf("error should name the allowed root, got: %v", err)
 	}
 }
