@@ -318,3 +318,10 @@ The guard's policy is edited in `lola.yaml` alongside the plugin list, and the
 interface's own commands are registered rather than hardcoded, so a plugin can
 contribute one. Pushing a version tag builds binaries for macOS, Linux and
 Windows and attaches them to a release.
+
+## Licence
+
+Apache 2.0. See `LICENSE` for the full text, and `NOTICE` for the attribution.
+
+You may use, change and redistribute this — including commercially — as long as
+the copyright notice and the `NOTICE` file stay with it.
