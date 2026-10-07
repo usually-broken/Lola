@@ -12,6 +12,17 @@ import (
 	"github.com/usually-broken/lola/core/workspace"
 )
 
+// args builds tool arguments properly, so a Windows path's backslashes are
+// escaped rather than glued into the JSON by hand.
+func jsonArgs(t *testing.T, m map[string]string) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func TestRunReadsFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "note.txt")
 	if err := os.WriteFile(path, []byte("hello file"), 0o644); err != nil {
@@ -19,7 +30,7 @@ func TestRunReadsFile(t *testing.T) {
 	}
 
 	p := New(tools.New(), nil)
-	got, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+path+`"}`))
+	got, err := p.Run(context.Background(), jsonArgs(t, map[string]string{"path": path}))
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -61,7 +72,7 @@ func TestRunTruncatesLargeFiles(t *testing.T) {
 	}
 
 	p := New(tools.New(), nil)
-	got, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+path+`"}`))
+	got, err := p.Run(context.Background(), jsonArgs(t, map[string]string{"path": path}))
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -81,7 +92,7 @@ func TestRunRefusesPathOutsideWorkspace(t *testing.T) {
 	}
 
 	p := New(tools.New(), ws)
-	_, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+outside+`"}`))
+	_, err := p.Run(context.Background(), jsonArgs(t, map[string]string{"path": outside}))
 	if err == nil {
 		t.Fatal("reading outside the workspace should be refused")
 	}
@@ -100,7 +111,7 @@ func TestRunAllowsPathInsideWorkspace(t *testing.T) {
 	}
 
 	p := New(tools.New(), ws)
-	got, err := p.Run(context.Background(), json.RawMessage(`{"path":"`+inside+`"}`))
+	got, err := p.Run(context.Background(), jsonArgs(t, map[string]string{"path": inside}))
 	if err != nil {
 		t.Fatalf("reading inside the workspace should work: %v", err)
 	}
