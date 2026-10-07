@@ -30,6 +30,10 @@ import (
 	"github.com/usually-broken/lola/registry/config"
 )
 
+// version is stamped at build time by the release build (see
+// .github/workflows/release.yml). Running from a clone leaves it as "dev".
+var version = "dev"
+
 func main() {
 	task := flag.String("task", "", "give the agent a task and run it to completion")
 	prompt := flag.String("prompt", "", "ask the model one question and print the reply")
@@ -51,7 +55,13 @@ func main() {
 	resumeID := flag.String("resume", "", "resume a saved session by id")
 	listSessions := flag.Bool("sessions", false, "list saved sessions and exit")
 	newSession := flag.Bool("new", false, "start a new session (the default)")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println("lola " + version)
+		return
+	}
 
 	fmt.Println("Lola: an agent harness where everything is a plugin.")
 
