@@ -6,10 +6,16 @@
 
 LOLA_HOME ?= $(HOME)/.lola
 
+# `make` on its own installs, since that is what people almost always want.
+.DEFAULT_GOAL := install
+
 .PHONY: build test install uninstall clean run
 
+# Builds the binary into this directory only. It does NOT update the `lola`
+# command — use `make install` for that.
 build:
 	go build -o lola .
+	@echo "note: built ./lola here only — this did NOT update your 'lola' command. Run 'make install'."
 
 test:
 	go test ./...
