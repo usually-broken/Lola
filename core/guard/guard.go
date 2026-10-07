@@ -122,6 +122,36 @@ func Default(homeDir, sourceDir string) *Rules {
 	return r
 }
 
+// Spec is a guard policy a config can supply. An empty list means "keep the
+// built-in default for that list".
+type Spec struct {
+	Protected []string
+	Gated     []string
+	Dangerous []string
+}
+
+// FromSpec builds the rules from the defaults for a home, with any lists the
+// spec supplies replacing them.
+//
+// The source tree, when known, stays gated even if the spec lists its own gated
+// paths: editing your own source is the one thing not to lose the guard on.
+func FromSpec(homeDir, sourceDir string, spec Spec) *Rules {
+	r := Default(homeDir, sourceDir)
+	if len(spec.Protected) > 0 {
+		r.Protected = spec.Protected
+	}
+	if len(spec.Gated) > 0 {
+		r.Gated = spec.Gated
+		if sourceDir != "" {
+			r.Gated = append(r.Gated, sourceDir)
+		}
+	}
+	if len(spec.Dangerous) > 0 {
+		r.Dangerous = spec.Dangerous
+	}
+	return r
+}
+
 // Check decides on a tool call.
 func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 	switch toolName {

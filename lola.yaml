@@ -21,3 +21,20 @@ plugins:
 # workspace:
 #   - ~/.lola/workspace
 #   - ~/some-project
+
+# The guard policy. Each list, when set, replaces the built-in default, so you
+# can see and change exactly what applies. Leave a list out to keep the default.
+#
+#   protected  paths that may never be touched, whatever the answer
+#   gated      paths that need approval before a write
+#   dangerous  shell commands that need approval before they run
+#
+# guard:
+#   protected:
+#     - ~/.lola/sessions
+#     - ~/.lola/profiles
+#   gated:
+#     - ~/.lola/lola.yaml
+#   dangerous:
+#     - rm
+#     - sudo

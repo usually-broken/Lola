@@ -233,6 +233,24 @@ lola --source ~/lola-harness --task "..."
 
 If you never set it, that particular rule simply isn't armed.
 
+The policy itself can live in the config, so it is edited like the plugin list
+rather than being hardcoded. Each list, when set, replaces the built-in default:
+
+```yaml
+guard:
+  protected:          # never touched, whatever the answer
+    - ~/.lola/sessions
+    - ~/.lola/profiles
+  gated:              # needs approval before a write
+    - ~/.lola/lola.yaml
+  dangerous:          # needs approval before it runs
+    - rm
+    - sudo
+```
+
+Your source tree stays gated even if you set your own `gated` list — editing
+your own source is not something to lose the guard on by accident.
+
 ## Layout
 
 ```
