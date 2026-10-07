@@ -222,8 +222,8 @@ Two kinds of check:
   asked.
 - **Needs approval.** Editing the config or a plugin, and dangerous shell
   commands (`rm`, `sudo`, `dd`, and anything that redirects a file). In the TUI
-  you are asked yes or no. On the command line there is nobody to ask, so it
-  refuses by default.
+  a prompt appears and you answer with `y` or `n`. On the command line there is
+  nobody to ask, so it refuses by default.
 
 Tell the harness where your source lives so that editing it is gated too:
 
@@ -280,5 +280,5 @@ save to disk so a conversation can be resumed later, there is a full-screen
 terminal interface with its own session management, and the file tools are
 bounded to a workspace you set.
 
-Still to come: the same guard, shown in the TUI as a yes-or-no prompt, so gated
-actions can be approved rather than only refused.
+Still to come: moving the guard's rules into `lola.yaml`, so the policy is
+edited like the plugin list rather than living in code.

@@ -23,6 +23,7 @@ import (
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/frontend"
+	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/session"
@@ -30,12 +31,14 @@ import (
 
 func init() {
 	plugin.Register("tui", func(plugin.Deps) (core.Plugin, error) {
-		return &Plugin{}, nil
+		return &Plugin{approver: newApprover()}, nil
 	})
 }
 
 // Plugin is the TUI frontend, mounted into the tree like any other plugin.
-type Plugin struct{}
+type Plugin struct {
+	approver *approver
+}
 
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "tui" }
@@ -44,7 +47,16 @@ func (p *Plugin) Name() string { return "tui" }
 func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
 
 // Frontend returns the seam this plugin contributes: a terminal frontend.
-func (p *Plugin) Frontend() frontend.Frontend { return &ui{} }
+func (p *Plugin) Frontend() frontend.Frontend { return &ui{approver: p.approver} }
+
+// Approver returns the consent seam this plugin contributes to the guard. The
+// harness installs it, so gated tool calls ask the person in the interface.
+func (p *Plugin) Approver() guard.Approver { return p.approver }
+
+// Approver on the interface itself. The harness reaches the frontend, not the
+// plugin, so the seam has to be visible from here too — without it the guard
+// never asks and gated calls are just refused.
+func (u *ui) Approver() guard.Approver { return u.approver }
 
 // stepWatcher is implemented by agent loops that can report their steps live.
 type stepWatcher interface {
@@ -91,6 +103,9 @@ type agentDoneMsg struct {
 
 type stepMsg struct{ text string }
 
+// approvalMsg carries a gated tool call's question from the guard to the UI.
+type approvalMsg struct{ req approvalRequest }
+
 // --- the model ------------------------------------------------------------
 
 // picker is the session list overlay, shown when the user asks to resume or
@@ -124,6 +139,11 @@ type ui struct {
 
 	store *session.Store
 	pick  picker
+
+	// approver carries a gated tool call's question to the interface; pending
+	// is the question currently on screen, if any.
+	approver *approver
+	pending  *approvalRequest
 
 	// current is the id of the session being continued, empty for a new one.
 	current string
@@ -160,8 +180,29 @@ func (u *ui) Run(_ context.Context, rt frontend.Runtime) error {
 	return err
 }
 
-// Init is required by tea.Model.
-func (u *ui) Init() tea.Cmd { return textarea.Blink }
+// Init is required by tea.Model. It arms the approval listener alongside the
+// input blink, so a gated tool call can raise its question.
+func (u *ui) Init() tea.Cmd {
+	if u.approver == nil {
+		return textarea.Blink
+	}
+	return tea.Batch(textarea.Blink, u.waitApproval())
+}
+
+// waitApproval blocks until the guard asks a question, then delivers it to the
+// UI. It is re-armed after each question, so they keep arriving.
+func (u *ui) waitApproval() tea.Cmd {
+	return func() tea.Msg {
+		if u.approver == nil {
+			return nil
+		}
+		req, ok := <-u.approver.requests
+		if !ok {
+			return nil
+		}
+		return approvalMsg{req: req}
+	}
+}
 
 // append adds a line to the transcript and keeps the viewport at the bottom.
 func (u *ui) append(line string) {
@@ -185,6 +226,10 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return u, nil
 
 	case tea.KeyMsg:
+		// A pending approval owns the keyboard: y or n answers it.
+		if u.pending != nil {
+			return u.answerApproval(msg)
+		}
 		// The picker, when open, owns the keyboard.
 		if u.pick.open {
 			return u.updatePicker(msg)
@@ -229,6 +274,13 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		u.spin, cmd = u.spin.Update(msg)
 		cmds = append(cmds, cmd)
+
+	case approvalMsg:
+		u.pending = &msg.req
+		u.append(styleTool.Render("  ⚠ needs approval: " + msg.req.prompt))
+		// Re-arm so the next question also arrives.
+		cmds = append(cmds, u.waitApproval())
+		return u, tea.Batch(cmds...)
 
 	case stepMsg:
 		u.activity = msg.text
@@ -547,8 +599,11 @@ func (u *ui) status() string {
 	return lipgloss.NewStyle().Padding(0, 1).Width(u.width - 2).Render(line1 + "\n" + line2 + "\n" + line3)
 }
 
-// footer shows the live activity or the input box.
+// footer shows a pending approval, the live activity, or the input box.
 func (u *ui) footer() string {
+	if u.pending != nil {
+		return u.approvalFooter()
+	}
 	if u.busy {
 		line := u.spin.View() + " " + lipgloss.NewStyle().Foreground(colLight).Render(u.activity)
 		return lipgloss.NewStyle().Padding(0, 2).Width(u.width - 2).Render(line)
@@ -563,6 +618,36 @@ func (u *ui) footer() string {
 		Padding(0, 1).
 		Width(u.width - 4).
 		Render(u.input.View())
+}
+
+// approvalFooter renders the yes/no question for a gated tool call.
+func (u *ui) approvalFooter() string {
+	label := lipgloss.NewStyle().Foreground(colAccent).Bold(true).Render("approve? ")
+	body := lipgloss.NewStyle().Foreground(colText).Render(u.pending.prompt)
+	hint := styleHint.Render("   [y] yes   [n] no")
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colAccent).
+		Padding(0, 1).
+		Width(u.width - 4).
+		Render(label + body + "\n" + hint)
+}
+
+// answerApproval handles a key while an approval is pending. y approves, n
+// denies, anything else is ignored so a stray key cannot decide it.
+func (u *ui) answerApproval(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "y", "Y":
+		u.pending.reply <- guard.Approved
+		u.append(styleHint.Render("  ⚠ approved: " + u.pending.prompt))
+	case "n", "N":
+		u.pending.reply <- guard.Denied
+		u.append(styleHint.Render("  ⚠ denied: " + u.pending.prompt))
+	default:
+		return u, nil
+	}
+	u.pending = nil
+	return u, nil
 }
 
 func compact(s string) string {
