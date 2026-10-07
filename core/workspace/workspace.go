@@ -15,10 +15,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
-// Roots is the set of directories an agent may touch.
+// Roots is the set of directories an agent may touch. Reading is safe while
+// another goroutine changes it, since the agent's tools check the roots from a
+// different goroutine than the interface that sets them.
 type Roots struct {
+	mu   sync.RWMutex
 	dirs []string
 }
 
@@ -59,17 +63,42 @@ func MustNew(dirs ...string) *Roots {
 }
 
 // Dirs returns the resolved root directories.
-func (r *Roots) Dirs() []string { return r.dirs }
+func (r *Roots) Dirs() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return append([]string(nil), r.dirs...)
+}
 
 // Empty reports whether there are no roots at all.
-func (r *Roots) Empty() bool { return len(r.dirs) == 0 }
+func (r *Roots) Empty() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return len(r.dirs) == 0
+}
+
+// Set replaces the roots at runtime. The file tools read the current roots on
+// every call, so a change takes effect at once, with no restart.
+func (r *Roots) Set(dirs ...string) error {
+	next, err := New(dirs...)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.dirs = next.dirs
+	return nil
+}
 
 // Allow reports whether path is inside one of the roots, returning the root it
 // belongs to. A path equal to a root is allowed (you may work on the folder
 // itself). Symlinks are resolved before the check, so a link cannot be used to
 // slip outside.
 func (r *Roots) Allow(path string) (string, bool) {
-	if len(r.dirs) == 0 {
+	r.mu.RLock()
+	dirs := append([]string(nil), r.dirs...)
+	r.mu.RUnlock()
+
+	if len(dirs) == 0 {
 		return "", false
 	}
 
@@ -78,7 +107,7 @@ func (r *Roots) Allow(path string) (string, bool) {
 		return "", false
 	}
 
-	for _, root := range r.dirs {
+	for _, root := range dirs {
 		if within(target, root) {
 			return root, true
 		}

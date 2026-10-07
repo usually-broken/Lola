@@ -1,6 +1,10 @@
 package guard
 
-import "testing"
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+)
 
 func TestFromSpecWithEmptyListsKeepsDefaults(t *testing.T) {
 	home := t.TempDir()
@@ -33,16 +37,34 @@ func TestFromSpecKeepsTheSourceGated(t *testing.T) {
 	home := t.TempDir()
 	src := t.TempDir()
 
+	// The spec lists its own gated paths; the source must still be gated.
 	r := FromSpec(home, src, Spec{Gated: []string{"/only/this"}})
 
-	found := false
-	for _, g := range r.Gated {
-		if g == src {
-			found = true
-		}
+	args, _ := json.Marshal(map[string]string{"path": filepath.Join(src, "main.go")})
+	if got := r.Check("write_file", args); got != Ask {
+		t.Fatalf("editing the source should need approval, got %s", got)
 	}
-	if !found {
-		t.Fatalf("the source must stay gated even when the spec lists its own: %v", r.Gated)
+}
+
+func TestSetSourceChangesTheRule(t *testing.T) {
+	home := t.TempDir()
+	r := FromSpec(home, "", Spec{})
+
+	if r.SourceOf() != "" {
+		t.Fatal("no source should be set initially")
+	}
+
+	src := t.TempDir()
+	r.SetSource(src)
+
+	args, _ := json.Marshal(map[string]string{"path": filepath.Join(src, "x.go")})
+	if got := r.Check("write_file", args); got != Ask {
+		t.Fatalf("after SetSource, editing it should need approval, got %s", got)
+	}
+
+	r.SetSource("")
+	if got := r.Check("write_file", args); got != Allow {
+		t.Fatalf("after clearing the source it should be allowed, got %s", got)
 	}
 }
 

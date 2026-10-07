@@ -106,7 +106,7 @@ func main() {
 	// The TUI frontend, when asked for. It is a plugin too, reached through
 	// the tree like everything else.
 	if *tuiMode {
-		rt, err := buildRuntime(tree, toolRegistry, *model, *configPath, *baseURL)
+		rt, err := buildRuntime(tree, toolRegistry, roots, guardRules, *model, *configPath, *baseURL)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -300,7 +300,7 @@ func frontendFromTree(tree *config.Tree) (frontend.Frontend, error) {
 }
 
 // buildRuntime assembles what a frontend needs from the mounted tree.
-func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, model, configPath, baseURL string) (frontend.Runtime, error) {
+func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath, baseURL string) (frontend.Runtime, error) {
 	provider, err := modelProvider(tree, baseURL)
 	if err != nil {
 		return frontend.Runtime{}, err
@@ -317,6 +317,8 @@ func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, model, config
 		Model:       model,
 		ConfigPath:  configPath,
 		SessionsDir: sessionsDir(),
+		Workspace:   roots,
+		Guard:       guardRules,
 	}, nil
 }
 

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,8 +14,10 @@ import (
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/commands"
 	"github.com/usually-broken/lola/core/frontend"
+	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/session"
+	"github.com/usually-broken/lola/core/workspace"
 )
 
 // newTestUI builds a UI sized like a real terminal, so View can be rendered.
@@ -338,6 +341,37 @@ func TestDiscoveredCommandIsListedAndRuns(t *testing.T) {
 	u.runCommand("/ping")
 	if !strings.Contains(u.content.String(), "pong") {
 		t.Errorf("a discovered command should run:\n%s", u.content.String())
+	}
+}
+
+// TestSettingsCommands covers /model, /workspace and /source: each shows the
+// current value, and each changes it live.
+func TestSettingsCommands(t *testing.T) {
+	u := newTestUI(t)
+	u.rt.Workspace = workspace.MustNew(t.TempDir())
+	u.rt.Guard = guard.Default(t.TempDir(), "")
+
+	// /model
+	u.runCommand("/model")
+	if !strings.Contains(u.content.String(), "gpt-oss:20b-cloud") {
+		t.Errorf("/model should show the current model:\n%s", u.content.String())
+	}
+	u.runCommand("/model other-model")
+	if u.rt.Model != "other-model" {
+		t.Errorf("model = %q, want other-model", u.rt.Model)
+	}
+
+	// /workspace
+	newDir := t.TempDir()
+	u.runCommand("/workspace " + newDir)
+	if _, ok := u.rt.Workspace.Allow(filepath.Join(newDir, "x")); !ok {
+		t.Error("/workspace should have changed the roots")
+	}
+
+	// /source
+	u.runCommand("/source /some/src")
+	if got := u.rt.Guard.SourceOf(); got != "/some/src" {
+		t.Errorf("source = %q, want /some/src", got)
 	}
 }
 

@@ -10,8 +10,10 @@ import (
 	"context"
 
 	"github.com/usually-broken/lola/core/agent"
+	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/tools"
+	"github.com/usually-broken/lola/core/workspace"
 )
 
 // Runtime is what a frontend is handed.
@@ -36,6 +38,13 @@ type Runtime struct {
 
 	// SessionsDir is the folder saved sessions live in, for display.
 	SessionsDir string
+
+	// Workspace is the live set of roots the file tools may touch, so a
+	// settings command can change it.
+	Workspace *workspace.Roots
+
+	// Guard is the live policy, so a settings command can change its source.
+	Guard *guard.Rules
 }
 
 // Frontend is a user interface for the harness. Run blocks until the user is
