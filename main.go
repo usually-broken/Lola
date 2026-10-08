@@ -35,6 +35,35 @@ import (
 // .github/workflows/release.yml). Running from a clone leaves it as "dev".
 var version = "dev"
 
+// mountedTree is the part of the registry the control needs. Named here so
+// main does not have to import the registry package to satisfy it.
+type mountedTree interface {
+	Names() []string
+	MountOne(plugin.Deps, string) error
+	UnmountOne(string) error
+}
+
+// treeControl is the plugin tree, seen through the seam on Deps. It is what
+// lets an interface list the harness's parts and toggle them while it runs.
+type treeControl struct {
+	reg  mountedTree
+	deps plugin.Deps
+}
+
+// Mounted lists what is in the tree now.
+func (t *treeControl) Mounted() []string { return t.reg.Names() }
+
+// Available lists every plugin that exists to be mounted.
+func (t *treeControl) Available() []string { return plugin.Names() }
+
+// Mount builds a plugin by name and adds it to the running tree.
+func (t *treeControl) Mount(name string) error {
+	return t.reg.MountOne(t.deps, name)
+}
+
+// Unmount removes a plugin from the running tree.
+func (t *treeControl) Unmount(name string) error { return t.reg.UnmountOne(name) }
+
 func main() {
 	task := flag.String("task", "", "give the agent a task and run it to completion")
 	prompt := flag.String("prompt", "", "ask the model one question and print the reply")
@@ -103,10 +132,18 @@ func main() {
 	gate := guard.NewGate(guardRules, guard.RefuseAll{})
 	toolRegistry.SetGate(gate)
 
-	tree, err := cfg.Build(plugin.Deps{Tools: toolRegistry, Workspace: roots, Commands: commandRegistry})
+	// The tree is handed to plugins as a seam, so an interface can show what
+	// the harness is made of and toggle it. The control needs the tree and the
+	// tree needs the control, so it is filled in straight after the build.
+	deps := plugin.Deps{Tools: toolRegistry, Workspace: roots, Commands: commandRegistry}
+	control := &treeControl{deps: deps}
+	deps.Plugins = control
+
+	tree, err := cfg.Build(deps)
 	if err != nil {
 		log.Fatalf("failed to build tree: %v", err)
 	}
+	control.reg = tree
 	defer func() {
 		if err := tree.Unmount(); err != nil {
 			log.Printf("failed to unmount tree: %v", err)

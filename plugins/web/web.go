@@ -40,7 +40,7 @@ const DefaultAddr = "127.0.0.1:8765"
 
 func init() {
 	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{addr: DefaultAddr, commands: d.Commands, ui: &ui{}}, nil
+		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, ui: &ui{}}, nil
 	})
 }
 
@@ -48,6 +48,7 @@ func init() {
 type Plugin struct {
 	addr     string
 	commands *commands.Registry
+	tree     plugin.Plugins
 	ui       *ui
 }
 
@@ -82,6 +83,9 @@ func (p *Plugin) theUI() *ui {
 	if p.ui.commands == nil {
 		p.ui.commands = p.commands
 	}
+	if p.ui.tree == nil {
+		p.ui.tree = p.tree
+	}
 	return p.ui
 }
 
@@ -91,6 +95,7 @@ type ui struct {
 	rt       frontend.Runtime
 	store    *session.Store
 	commands *commands.Registry
+	tree     plugin.Plugins
 
 	mu      sync.Mutex
 	clients map[chan event]struct{}
@@ -126,6 +131,8 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/send", u.send)
 	mux.HandleFunc("/api/sessions", u.sessions)
 	mux.HandleFunc("/api/command", u.command)
+	mux.HandleFunc("/api/plugins", u.pluginsGet)
+	mux.HandleFunc("/api/plugins/set", u.pluginsSet)
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
 	mux.HandleFunc("/api/commands", u.commandsList)
@@ -476,6 +483,73 @@ func (u *ui) settingsSet(w http.ResponseWriter, r *http.Request) {
 
 	u.broadcast(event{Kind: "state"})
 	u.broadcast(event{Kind: "settings"})
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// --- the plugin tree -------------------------------------------------------
+
+// pluginsResponse is what a settings screen needs to draw the plugin list.
+type pluginsResponse struct {
+	Mounted   []string `json:"mounted"`
+	Available []string `json:"available"`
+}
+
+// pluginsGet reports what the harness is made of, and what else could be in it.
+func (u *ui) pluginsGet(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if u.tree == nil {
+		_, _ = w.Write([]byte(`{"mounted":[],"available":[]}`))
+		return
+	}
+	_ = json.NewEncoder(w).Encode(pluginsResponse{
+		Mounted:   u.tree.Mounted(),
+		Available: u.tree.Available(),
+	})
+}
+
+type pluginSetRequest struct {
+	Name string `json:"name"`
+	On   bool   `json:"on"`
+}
+
+// pluginsSet mounts or unmounts one plugin while the harness is running.
+//
+// The change applies to the running tree only: the config file is not
+// rewritten here, so flipping a switch cannot quietly change what starts up
+// next time. That is a separate, deliberate action.
+func (u *ui) pluginsSet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if u.tree == nil {
+		http.Error(w, "web: the plugin tree is not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	var req pluginSetRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+	if req.Name == "" {
+		http.Error(w, "web: no plugin named", http.StatusBadRequest)
+		return
+	}
+
+	var err error
+	if req.On {
+		err = u.tree.Mount(req.Name)
+	} else {
+		err = u.tree.Unmount(req.Name)
+	}
+	if err != nil {
+		http.Error(w, "web: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	u.broadcast(event{Kind: "plugins"})
+	u.broadcast(event{Kind: "state"})
 	w.WriteHeader(http.StatusAccepted)
 }
 
