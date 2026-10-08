@@ -127,6 +127,8 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/sessions", u.sessions)
 	mux.HandleFunc("/api/command", u.command)
 	mux.HandleFunc("/api/approve", u.approve)
+	mux.HandleFunc("/api/history", u.history)
+	mux.HandleFunc("/api/commands", u.commandsList)
 
 	srv := &http.Server{
 		Addr:              u.addr,
@@ -335,7 +337,63 @@ func (u *ui) run(task string) {
 		u.broadcast(event{Kind: "error", Text: err.Error()})
 		return
 	}
+
+	// Remember which session this run belongs to, so /pin and /archive act on
+	// the right one without being told.
+	if s, ok := u.rt.Agent.(interface{ SessionID() string }); ok {
+		u.mu.Lock()
+		u.current = s.SessionID()
+		u.mu.Unlock()
+	}
+
 	u.broadcast(event{Kind: "answer", Text: res.Content})
+	u.broadcast(event{Kind: "sessions"})
+}
+
+// historyResponse is one message of the conversation, for the transcript.
+type historyMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+	Tool string `json:"tool,omitempty"`
+}
+
+// history returns the conversation so far, so the page can redraw it after a
+// resume rather than showing an empty transcript.
+func (u *ui) history(w http.ResponseWriter, r *http.Request) {
+	msgs := u.rt.Agent.History()
+
+	out := make([]historyMessage, 0, len(msgs))
+	for _, m := range msgs {
+		row := historyMessage{Role: string(m.Role), Text: m.Content}
+		if len(m.ToolCalls) > 0 {
+			row.Tool = m.ToolCalls[0].Name
+		}
+		out = append(out, row)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+// commandsResponse is one row in the command list.
+type commandInfo struct {
+	Name        string `json:"name"`
+	Usage       string `json:"usage,omitempty"`
+	Description string `json:"description"`
+}
+
+// commandsList reports what the interface can do, so the page can show it
+// rather than expecting a person to know /help exists.
+func (u *ui) commandsList(w http.ResponseWriter, r *http.Request) {
+	all := u.commands.All()
+
+	out := make([]commandInfo, 0, len(all))
+	for _, c := range all {
+		out = append(out, commandInfo{Name: c.Name, Usage: c.Usage, Description: c.Description})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // --- approvals ------------------------------------------------------------
@@ -483,11 +541,117 @@ func (u *ui) registerCommands() {
 				return "source is now " + args[0], nil
 			},
 		},
+		{
+			Name:        "new",
+			Description: "start a new session",
+			Run: func([]string) (string, error) {
+				u.rt.Agent.Reset()
+				u.mu.Lock()
+				u.current = ""
+				u.mu.Unlock()
+				u.broadcast(event{Kind: "cleared"})
+				u.broadcast(event{Kind: "sessions"})
+				return "Started a new session.", nil
+			},
+		},
+		{
+			Name:        "sessions",
+			Description: "list saved sessions",
+			Run: func([]string) (string, error) {
+				list, err := u.store.List()
+				if err != nil {
+					return "", err
+				}
+				if len(list) == 0 {
+					return "No saved sessions yet.", nil
+				}
+				var b strings.Builder
+				for i, s := range list {
+					if i > 0 {
+						b.WriteString("\n")
+					}
+					fmt.Fprintf(&b, "%s  %s  (%d messages)", s.ID, s.Title, len(s.Messages))
+				}
+				return b.String(), nil
+			},
+		},
+		{
+			Name:        "resume",
+			Usage:       "/resume <id>",
+			Description: "continue a saved session",
+			Run: func(args []string) (string, error) {
+				if len(args) == 0 {
+					return "", fmt.Errorf("usage: /resume <id>")
+				}
+				if err := u.rt.Agent.Resume(args[0]); err != nil {
+					return "", err
+				}
+				u.mu.Lock()
+				u.current = args[0]
+				u.mu.Unlock()
+				u.broadcast(event{Kind: "history"})
+				return "Resumed " + args[0] + ".", nil
+			},
+		},
+		{
+			Name:        "pin",
+			Usage:       "/pin [id]",
+			Description: "pin the current or named session",
+			Run:         func(args []string) (string, error) { return u.flagSession(args, "pin") },
+		},
+		{
+			Name:        "archive",
+			Usage:       "/archive [id]",
+			Description: "archive the current or named session",
+			Run:         func(args []string) (string, error) { return u.flagSession(args, "archive") },
+		},
+		{
+			Name:        "delete",
+			Usage:       "/delete <id>",
+			Description: "delete a session",
+			Run: func(args []string) (string, error) {
+				if len(args) == 0 {
+					return "", fmt.Errorf("usage: /delete <id>")
+				}
+				if err := u.store.Delete(args[0]); err != nil {
+					return "", err
+				}
+				u.broadcast(event{Kind: "sessions"})
+				return "Deleted session " + args[0] + ".", nil
+			},
+		},
 	}
 
 	for _, c := range defs {
 		_ = u.commands.Register(c)
 	}
+}
+
+// flagSession pins or archives a session, named or the current one.
+func (u *ui) flagSession(args []string, what string) (string, error) {
+	u.mu.Lock()
+	id := u.current
+	u.mu.Unlock()
+
+	if len(args) > 0 {
+		id = args[0]
+	}
+	if id == "" {
+		return "", fmt.Errorf("no session yet — send a message first, or name one: /%s <id>", what)
+	}
+
+	var err error
+	if what == "pin" {
+		err = u.store.SetPinned(id, true)
+	} else {
+		err = u.store.SetArchived(id, true)
+	}
+	if err != nil {
+		return "", err
+	}
+
+	u.broadcast(event{Kind: "sessions"})
+	return fmt.Sprintf("Session %s %sed.", id, what), nil
 }
 
 type commandRequest struct {

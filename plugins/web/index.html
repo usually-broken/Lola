@@ -77,8 +77,71 @@ header h1 {
 
 #status b { font-weight: 600; color: var(--ink); }
 
+.shell {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+#side {
+  flex: 0 0 250px;
+  width: 250px;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+  overflow-y: auto;
+  padding: 14px;
+}
+
+#side h2 {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+#side h2:not(:first-child) { margin-top: 20px; }
+
+.list { display: flex; flex-direction: column; gap: 4px; }
+
+.list button {
+  text-align: left;
+  width: 100%;
+  padding: 7px 9px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list button:hover { background: var(--panel); border-color: var(--line); }
+.list button.active { background: var(--accent-soft); border-color: var(--accent); }
+
+.list button .meta {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list .empty { font-size: 12px; color: var(--muted); padding: 4px 2px; }
+
+@media (max-width: 760px) {
+  #side { display: none; }
+}
+
 #transcript {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
   padding: 22px 18px;
   background: var(--panel);
@@ -241,11 +304,20 @@ button:disabled { opacity: 0.5; cursor: default; }
   </div>
 </header>
 
-<main id="transcript">
-  <div class="wrap" id="lines">
-    <div class="note">Say something, or give it a task.</div>
-  </div>
-</main>
+<div class="shell">
+  <aside id="side">
+    <h2>Sessions</h2>
+    <div id="sessions" class="list"><div class="empty">none yet</div></div>
+    <h2>Commands</h2>
+    <div id="commands" class="list"></div>
+  </aside>
+
+  <main id="transcript">
+    <div class="wrap" id="lines">
+      <div class="note">Say something, or give it a task.</div>
+    </div>
+  </main>
+</div>
 
 <footer>
   <form id="composer">
@@ -317,9 +389,103 @@ stream.onmessage = (e) => {
     case 'busy':     setBusy(ev.busy); break;
     case 'command':  add('cmd', ev.text); break;
     case 'state':    loadState(); break;
+    case 'sessions': loadSessions(); break;
+    case 'history':  loadHistory(); break;
+    case 'cleared':  input.value = ''; input.style.height = 'auto'; loadHistory(); break;
     case 'approval': askApproval(ev.id, ev.text); break;
   }
 };
+
+// --- sessions and commands ------------------------------------------------
+
+const sessionsBox = document.getElementById('sessions');
+const commandsBox = document.getElementById('commands');
+
+async function loadSessions() {
+  try {
+    const rows = await (await fetch('/api/sessions')).json();
+    sessionsBox.innerHTML = '';
+    if (!rows.length) {
+      const e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = 'none yet';
+      sessionsBox.appendChild(e);
+      return;
+    }
+    for (const s of rows) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = s.title || s.id;
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = s.id + ' · ' + s.count + ' messages';
+      b.appendChild(meta);
+      b.addEventListener('click', () => resumeSession(s.id));
+      sessionsBox.appendChild(b);
+    }
+  } catch { /* leave the list as it was */ }
+}
+
+async function resumeSession(id) {
+  // Switching sessions starts fresh: half-typed text belongs to the session
+  // you left, not the one you arrived in.
+  input.value = '';
+  input.style.height = 'auto';
+
+  const res = await fetch('/api/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ line: '/resume ' + id }),
+  });
+  if (!res.ok) add('msg err', await res.text());
+}
+
+// Show what the interface can do, so you do not have to know /help exists.
+async function loadCommands() {
+  try {
+    const rows = await (await fetch('/api/commands')).json();
+    commandsBox.innerHTML = '';
+    for (const c of rows) {
+      const usage = c.usage || ('/' + c.name);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = usage;
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = c.description;
+      b.appendChild(meta);
+      b.addEventListener('click', () => {
+        input.value = usage.split(' ')[0] + ' ';
+        input.focus();
+      });
+      commandsBox.appendChild(b);
+    }
+  } catch { /* leave it */ }
+}
+
+// Redraw the conversation from the harness's own history, which is what makes
+// a resumed session show up rather than an empty transcript.
+async function loadHistory() {
+  try {
+    const msgs = await (await fetch('/api/history')).json();
+    lines.innerHTML = '';
+    if (!msgs.length) {
+      const n = document.createElement('div');
+      n.className = 'note';
+      n.textContent = 'Say something, or give it a task.';
+      lines.appendChild(n);
+      return;
+    }
+    for (const m of msgs) {
+      if (m.role === 'user') {
+        add('msg you', m.text);
+      } else if (m.role === 'assistant') {
+        if (m.tool) add('step', m.text, m.tool);
+        else if (m.text) add('msg lola', m.text);
+      }
+    }
+  } catch { /* leave it */ }
+}
 
 stream.onerror = () => { /* EventSource reconnects on its own */ };
 
@@ -382,6 +548,8 @@ async function loadState() {
   } catch { /* the stream will tell us when it is back */ }
 }
 loadState();
+loadSessions();
+loadCommands();
 
 // Sending.
 form.addEventListener('submit', async (e) => {
