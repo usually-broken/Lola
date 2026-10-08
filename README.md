@@ -155,6 +155,23 @@ These are registered, not baked into the interface: a plugin can contribute its
 own command and it shows up in `/help` and works, with nothing else changed to
 make it appear.
 
+### The browser interface
+
+The same harness in a web page:
+
+```sh
+lola --web --model gpt-oss:20b-cloud
+```
+
+Then open http://127.0.0.1:8765. It is the TUI's job done as a page — same agent,
+same tools, same sessions, same guard — and it talks over Server-Sent Events, so
+a run's steps appear as they happen rather than all at the end.
+
+It listens on loopback only, so it is for this machine and not the network.
+
+The theme is a single block of CSS variables at the top of
+`plugins/web/index.html`. Change those and the whole interface follows.
+
 ### Flags
 
 | Flag | What it does |
@@ -163,6 +180,8 @@ make it appear.
 | `--then` | A follow-up task in the same conversation (repeatable) |
 | `--prompt` | Ask the model one question, no tools |
 | `--tui` | Full-screen terminal interface |
+| `--web` | Serve the browser interface |
+| `--web-addr` | Where the browser interface listens (default `127.0.0.1:8765`) |
 | `--workspace` | A directory the file tools may touch (repeatable) |
 | `--source` | Where the harness's own source lives, so editing it is gated |
 | `--model` | Which model to use (default `gemma4:cloud`) |
@@ -318,3 +337,10 @@ The guard's policy is edited in `lola.yaml` alongside the plugin list, and the
 interface's own commands are registered rather than hardcoded, so a plugin can
 contribute one. Pushing a version tag builds binaries for macOS, Linux and
 Windows and attaches them to a release.
+
+## Licence
+
+Apache 2.0. See `LICENSE` for the full text, and `NOTICE` for the attribution.
+
+You may use, change and redistribute this — including commercially — as long as
+the copyright notice and the `NOTICE` file stay with it.
