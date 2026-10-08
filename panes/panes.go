@@ -40,6 +40,12 @@ func (r *Registry) Add(pane plugin.Pane) {
 func (r *Registry) All() []plugin.Pane {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+
+	// An empty list rather than nil, so a frontend receives [] instead of
+	// null and does not have to guard against it.
+	if r.panes == nil {
+		return []plugin.Pane{}
+	}
 	return append([]plugin.Pane(nil), r.panes...)
 }
 

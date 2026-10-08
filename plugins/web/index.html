@@ -13,15 +13,15 @@
    ------------------------------------------------------------------ */
 :root {
   --bg:          #ffffff;   /* the page */
-  --panel:       #f5f8fc;   /* transcript background */
-  --card:        #ffffff;   /* your own messages and the input */
-  --ink:         #0f172a;   /* main text */
-  --muted:       #64748b;   /* status bar, labels, asides */
-  --line:        #dbe4f0;   /* borders */
-  --accent:      #2563eb;   /* the blue: buttons, links, answers */
-  --accent-soft: #dbeafe;   /* light blue fills */
+  --panel:       #f4f5f7;   /* recessed surfaces, like the sidebar */
+  --card:        #ffffff;   /* raised things: the composer, your messages */
+  --ink:         #0b0d10;   /* near-black text */
+  --muted:       #6b7280;   /* grey captions and labels */
+  --line:        #e6e7ea;   /* borders */
+  --accent:      #16213e;   /* navy: the one colour that carries */
+  --accent-soft: #eef0f4;   /* the palest fill, for a selected row */
   --accent-ink:  #ffffff;   /* text on the accent */
-  --danger:      #b91c1c;   /* errors */
+  --danger:      #b42318;   /* errors */
 
   --radius:      10px;
   --gap:         14px;
@@ -98,11 +98,11 @@ body {
 .pane-value { font-family: var(--mono); font-size: 12.5px; }
 
 .brand {
-  padding: 4px 10px 16px;
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.24em;
-  color: var(--accent);
+  padding: 2px 10px 16px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
 }
 
 .side-foot {
@@ -126,6 +126,46 @@ body {
 
 .side-foot button:hover { background: var(--panel); color: var(--ink); }
 
+/* Folding the sidebar away, and the button that brings it back. */
+.side-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 16px 10px;
+}
+
+.side-top .brand { padding: 0; }
+
+.conversation { position: relative; }
+
+#collapseBtn, #expandBtn {
+  padding: 4px 9px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#collapseBtn:hover, #expandBtn:hover {
+  background: var(--card);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+#expandBtn {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 5;
+  background: var(--card);
+  border-color: var(--line);
+}
+
+.shell.collapsed #side { display: none; }
+
 #side {
   /* dsh's real numbers, read out of its layout source: 280 default, clamped
      264-420, collapsing to a 56px rail below 1024. */
@@ -136,16 +176,18 @@ body {
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--line);
-  background: var(--bg);
-  overflow-y: auto;
+  /* The sidebar is the recessed surface and the page is the raised one, the
+     way dsh has it. The other way round reads as a terminal. */
+  background: var(--panel);
+  overflow: hidden;
   padding: 14px;
 }
 
 #side h2 {
-  margin: 0 0 8px;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -170,30 +212,55 @@ body {
 
 .list { display: flex; flex-direction: column; gap: 4px; }
 
+/* The list scrolls on its own, so everything above and below it stays put. */
+#sessions { flex: 1; min-height: 0; overflow-y: auto; }
+
+/* A session row: the button that opens it, and its delete beside it. */
+.session { display: flex; align-items: center; gap: 2px; }
+
+#sessions .session-open { flex: 1; min-width: 0; width: auto; }
+
+/* The × must not inherit the full-width rule the session buttons get, or it
+   claims the whole row and crushes the title beside it. */
+#sessions .session-del {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+#sessions .session-del:hover { color: var(--danger); }
+
 .list button {
   text-align: left;
   width: 100%;
-  padding: 7px 9px;
-  font-size: 13px;
+  padding: 8px 10px;
+  font-size: 13.5px;
   font-weight: 400;
   color: var(--ink);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 9px;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.list button:hover { background: var(--panel); border-color: var(--line); }
-.list button.active { background: var(--accent-soft); border-color: var(--accent); }
+.list button:hover { background: var(--panel); }
+.list button.active { background: var(--card); border-color: var(--line); }
 
+/* Sans, not mono: the metadata is a caption, not a readout. */
 .list button .meta {
   display: block;
-  font-family: var(--mono);
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
+  margin-top: 1px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -208,8 +275,8 @@ body {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 22px 18px;
-  background: var(--panel);
+  padding: 28px 24px;
+  background: var(--bg);
 }
 
 .wrap {
@@ -268,21 +335,26 @@ body {
   border-color: var(--accent);
   color: var(--accent-ink);
   align-self: flex-end;
-  max-width: 85%;
+  max-width: 78%;
 }
 
-.msg.lola { border-left: 3px solid var(--accent); }
+/* No accent bar down the side: it reads as a quotation, and an answer is not
+   a quote. Just a quiet card. */
+.msg.lola {
+  border-color: var(--line);
+  box-shadow: none;
+}
 
+/* A tool call, as a soft chip rather than a line of monospace. */
 .step {
-  font-family: var(--mono);
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
-  background: var(--card);
-  border: 1px dashed var(--line);
-  border-radius: 8px;
-  padding: 7px 11px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
   align-self: flex-start;
-  max-width: 90%;
+  max-width: 88%;
   word-wrap: break-word;
 }
 
@@ -304,20 +376,24 @@ body {
 
 /* The empty state. Centred in the space it has, so the pane reads as waiting
    rather than as a gap with a line of text stuck near the top. */
+#transcript { display: flex; flex-direction: column; }
+
+.wrap { flex: 1; }
+
 .hero {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 58vh;
+  gap: 10px;
   text-align: center;
 }
 
 .hero .hi {
-  font-size: 25px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .hero p {
@@ -327,35 +403,83 @@ body {
 }
 
 footer {
-  border-top: 1px solid var(--line);
-  background: var(--bg);
-  padding: 12px 18px;
+  padding: 10px 24px 18px;
 }
 
-form {
+/* The composer is a card, the way dsh's is: the input and the send button
+   live inside one raised surface rather than sitting in a bar welded to the
+   bottom of the window. */
+#composer {
   max-width: 760px;
   margin: 0 auto;
   display: flex;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-textarea {
-  flex: 1;
-  resize: none;
-  min-height: 46px;
-  max-height: 180px;
-  padding: 12px 14px;
-  font-family: var(--sans);
-  font-size: 15px;
-  color: var(--ink);
+  flex-direction: column;
+  gap: 6px;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
+  padding: 12px 12px 10px 16px;
+}
+
+#composer:focus-within { border-color: var(--accent); }
+
+/* The row along the bottom of the card, where dsh keeps its controls: the
+   model is switchable here rather than only behind a settings screen. */
+#composer .tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#composer .tools .grow { flex: 1; }
+
+#modelPick {
+  font-size: 12.5px;
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+  max-width: 260px;
+}
+
+#modelPick:hover { color: var(--accent); border-color: var(--accent); }
+
+#input {
+  flex: 1;
+  resize: none;
+  min-height: 54px;
+  max-height: 200px;
+  padding: 4px 0;
+  font-family: var(--sans);
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--ink);
+  background: none;
+  border: none;
   outline: none;
 }
 
-textarea:focus { border-color: var(--accent); }
+#input::placeholder { color: var(--muted); }
+
+/* A round arrow, the way dsh's is: it is a go button, not a sentence. */
+#send {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+#send:disabled { opacity: 0.45; cursor: default; }
 
 button {
   padding: 12px 20px;
@@ -400,12 +524,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 .cmd {
-  font-family: var(--mono);
   font-size: 12.5px;
   color: var(--muted);
   white-space: pre-wrap;
   word-wrap: break-word;
-  padding: 2px 14px;
+  padding: 2px 0;
 }
 
 .overlay {
@@ -540,9 +663,35 @@ button:disabled { opacity: 0.5; cursor: default; }
   overflow-y: auto;
 }
 
-.sheet .field { margin-bottom: 22px; }
-.sheet .field .label { font-size: 13.5px; font-weight: 600; margin-bottom: 2px; }
-.sheet .field .why { color: var(--muted); font-size: 12.5px; margin-bottom: 9px; }
+/* One setting per row: what it is on the left, the control on the right.
+   Stacking a label above a box is what a form does; a product puts them
+   side by side and gets out of the way. */
+.sheet .field {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  column-gap: 22px;
+  align-items: start;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+}
+
+.sheet .field > .label {
+  grid-column: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.sheet .field > .why {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 3px 0 0;
+}
+
+.sheet .field > *:not(.label):not(.why) { grid-column: 2; }
 
 .sheet select,
 .sheet .field input[type=text] {
@@ -651,33 +800,27 @@ button:disabled { opacity: 0.5; cursor: default; }
 .switch.on::after { left: 20px; }
 
 .note-line { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
-
-.dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-  margin-right: 6px;
-}
-
-.dot.on { background: var(--accent); }
 </style>
 </head>
 <body>
 
 <div class="shell">
   <aside id="side">
-    <div class="brand">LOLA</div>
+    <div class="side-top">
+      <div class="brand">LOLA</div>
+      <button id="collapseBtn" type="button" title="Fold the sidebar away">‹</button>
+    </div>
     <button id="newBtn" type="button" class="new">+&nbsp; New session</button>
     <h2>Sessions</h2>
     <div id="sessions" class="list"><div class="empty">none yet</div></div>
     <div class="side-foot">
-      <button id="settingsBtn" type="button">Settings</button>
+      <button id="settingsBtn" type="button">&#9881;&nbsp; Settings</button>
     </div>
   </aside>
 
   <main class="conversation">
+    <button id="expandBtn" type="button" title="Show the sidebar" hidden>›</button>
+
     <div id="transcript">
       <div class="wrap" id="lines">
         <div class="hero" id="empty">
@@ -689,8 +832,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 
     <footer>
       <form id="composer">
-        <textarea id="input" rows="1" placeholder="Ask Lola to do something…" autofocus></textarea>
-        <button id="send" type="submit">Send</button>
+        <textarea id="input" rows="1" placeholder="Fire away…" autofocus></textarea>
+        <div class="tools">
+          <select id="modelPick" title="Model"></select>
+          <span class="grow"></span>
+          <button id="send" type="submit" title="Send">&#8593;</button>
+        </div>
       </form>
     </footer>
   </main>
@@ -903,7 +1050,7 @@ function emptyState() {
 function setBusy(state) {
   busy = state;
   sendBtn.disabled = state;
-  sendBtn.textContent = state ? 'Working…' : 'Send';
+  sendBtn.textContent = state ? '…' : '↑';
 }
 
 // The live stream.
@@ -945,15 +1092,36 @@ async function loadSessions() {
       return;
     }
     for (const s of rows) {
+      const row = document.createElement('div');
+      row.className = 'session';
+
       const b = document.createElement('button');
       b.type = 'button';
+      b.className = 'session-open';
       b.textContent = s.title || s.id;
+
       const meta = document.createElement('span');
       meta.className = 'meta';
       meta.textContent = ago(s.updated) + ' · ' + s.count + ' messages';
       b.appendChild(meta);
       b.addEventListener('click', () => resumeSession(s.id));
-      sessionsBox.appendChild(b);
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'session-del';
+      del.title = 'Delete this session';
+      del.textContent = '×';
+      del.addEventListener('click', () => {
+        fetch('/api/command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ line: '/delete ' + s.id }),
+        });
+      });
+
+      row.appendChild(b);
+      row.appendChild(del);
+      sessionsBox.appendChild(row);
     }
   } catch { /* leave the list as it was */ }
 }
@@ -1252,6 +1420,60 @@ for (const b of sheet.querySelectorAll('.nav button')) {
   b.addEventListener('click', () => selectPane(b.dataset.pane));
 }
 
+// Folding the sidebar away. The frame keeps its shape; only the sidebar goes,
+// and a small button takes its place so there is always a way back.
+const frame = document.querySelector('.shell');
+const collapseBtn = document.getElementById('collapseBtn');
+const expandBtn = document.getElementById('expandBtn');
+
+function setCollapsed(on) {
+  frame.classList.toggle('collapsed', on);
+  expandBtn.hidden = !on;
+}
+
+collapseBtn.addEventListener('click', () => setCollapsed(true));
+expandBtn.addEventListener('click', () => setCollapsed(false));
+
+// The model, switchable from the composer so it is where you already are
+// rather than behind a settings screen.
+async function loadModelPicker() {
+  const sel = document.getElementById('modelPick');
+  if (!sel) return;
+
+  let list = [];
+  try {
+    list = await (await fetch('/api/models')).json();
+  } catch {
+    list = [];
+  }
+
+  let current = '';
+  try {
+    current = (await (await fetch('/api/state')).json()).model || '';
+  } catch {
+    current = '';
+  }
+
+  sel.innerHTML = '';
+  const options = list.length ? list : (current ? [current] : []);
+  for (const m of options) {
+    const o = document.createElement('option');
+    o.value = m;
+    o.textContent = m;
+    sel.appendChild(o);
+  }
+  if (current) sel.value = current;
+
+  sel.addEventListener('change', async () => {
+    await fetch('/api/settings/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: sel.value }),
+    });
+    loadState();
+  });
+}
+
 // The panels plugins have offered. The frame does not know in advance what
 // will arrive: it asks what has been contributed, and puts each one in the
 // place it asked to go. With nothing offered, the place stays closed.
@@ -1313,6 +1535,7 @@ async function loadState() {
 loadState();
 loadSessions();
 loadPanes();
+loadModelPicker();
 
 // Sending.
 form.addEventListener('submit', async (e) => {
