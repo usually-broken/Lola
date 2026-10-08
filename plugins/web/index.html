@@ -391,7 +391,7 @@ stream.onmessage = (e) => {
     case 'state':    loadState(); break;
     case 'sessions': loadSessions(); break;
     case 'history':  loadHistory(); break;
-    case 'cleared':  loadHistory(); break;
+    case 'cleared':  input.value = ''; input.style.height = 'auto'; loadHistory(); break;
     case 'approval': askApproval(ev.id, ev.text); break;
   }
 };
@@ -427,6 +427,11 @@ async function loadSessions() {
 }
 
 async function resumeSession(id) {
+  // Switching sessions starts fresh: half-typed text belongs to the session
+  // you left, not the one you arrived in.
+  input.value = '';
+  input.style.height = 'auto';
+
   const res = await fetch('/api/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
