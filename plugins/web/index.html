@@ -126,7 +126,8 @@ body {
 
 .side-foot button:hover { background: var(--panel); color: var(--ink); }
 
-/* Folding the sidebar away, and the button that brings it back. */
+/* Folding the sidebar: it narrows to a rail rather than vanishing, so the
+   things you reach for stay reachable. Labels go, icons stay. */
 .side-top {
   display: flex;
   align-items: center;
@@ -136,9 +137,7 @@ body {
 
 .side-top .brand { padding: 0; }
 
-.conversation { position: relative; }
-
-#collapseBtn, #expandBtn {
+#collapseBtn {
   padding: 4px 9px;
   font-size: 14px;
   line-height: 1;
@@ -149,22 +148,42 @@ body {
   cursor: pointer;
 }
 
-#collapseBtn:hover, #expandBtn:hover {
+#collapseBtn:hover {
   background: var(--card);
   border-color: var(--line);
   color: var(--ink);
 }
 
-#expandBtn {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  z-index: 5;
-  background: var(--card);
-  border-color: var(--line);
+.new .icon, .side-foot .icon { display: none; }
+
+.shell.collapsed #side {
+  flex: 0 0 56px;
+  width: 56px;
+  min-width: 56px;
+  max-width: 56px;
+  padding: 12px 8px;
+  align-items: center;
 }
 
-.shell.collapsed #side { display: none; }
+.shell.collapsed .side-top {
+  padding: 0 0 14px;
+  justify-content: center;
+}
+
+.shell.collapsed .side-top .brand,
+.shell.collapsed #side h2,
+.shell.collapsed #sessions,
+.shell.collapsed .label { display: none; }
+
+.shell.collapsed .new,
+.shell.collapsed .side-foot button {
+  width: 38px;
+  padding: 8px 0;
+  text-align: center;
+}
+
+.shell.collapsed .new .icon,
+.shell.collapsed .side-foot .icon { display: inline; }
 
 #side {
   /* dsh's real numbers, read out of its layout source: 280 default, clamped
@@ -810,17 +829,15 @@ button:disabled { opacity: 0.5; cursor: default; }
       <div class="brand">LOLA</div>
       <button id="collapseBtn" type="button" title="Fold the sidebar away">‹</button>
     </div>
-    <button id="newBtn" type="button" class="new">+&nbsp; New session</button>
+    <button id="newBtn" type="button" class="new"><span class="icon">+</span><span class="label">New session</span></button>
     <h2>Sessions</h2>
     <div id="sessions" class="list"><div class="empty">none yet</div></div>
     <div class="side-foot">
-      <button id="settingsBtn" type="button">&#9881;&nbsp; Settings</button>
+      <button id="settingsBtn" type="button"><span class="icon">&#9881;</span><span class="label">Settings</span></button>
     </div>
   </aside>
 
   <main class="conversation">
-    <button id="expandBtn" type="button" title="Show the sidebar" hidden>›</button>
-
     <div id="transcript">
       <div class="wrap" id="lines">
         <div class="hero" id="empty">
@@ -1420,19 +1437,20 @@ for (const b of sheet.querySelectorAll('.nav button')) {
   b.addEventListener('click', () => selectPane(b.dataset.pane));
 }
 
-// Folding the sidebar away. The frame keeps its shape; only the sidebar goes,
-// and a small button takes its place so there is always a way back.
+// Folding the sidebar. It narrows to a rail rather than disappearing, so the
+// things you reach for stay where they were.
 const frame = document.querySelector('.shell');
 const collapseBtn = document.getElementById('collapseBtn');
-const expandBtn = document.getElementById('expandBtn');
 
 function setCollapsed(on) {
   frame.classList.toggle('collapsed', on);
-  expandBtn.hidden = !on;
+  collapseBtn.textContent = on ? '›' : '‹';
+  collapseBtn.title = on ? 'Show the sidebar' : 'Fold the sidebar away';
 }
 
-collapseBtn.addEventListener('click', () => setCollapsed(true));
-expandBtn.addEventListener('click', () => setCollapsed(false));
+collapseBtn.addEventListener('click', () => {
+  setCollapsed(!frame.classList.contains('collapsed'));
+});
 
 // The model, switchable from the composer so it is where you already are
 // rather than behind a settings screen.
