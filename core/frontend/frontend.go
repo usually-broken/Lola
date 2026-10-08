@@ -12,6 +12,7 @@ import (
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
+	"github.com/usually-broken/lola/core/settings"
 	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/core/workspace"
 )
@@ -45,6 +46,10 @@ type Runtime struct {
 
 	// Guard is the live policy, so a settings command can change its source.
 	Guard *guard.Rules
+
+	// Settings is the settings seam: what this frontend can read and change
+	// while the harness runs.
+	Settings *settings.Settings
 }
 
 // Frontend is a user interface for the harness. Run blocks until the user is

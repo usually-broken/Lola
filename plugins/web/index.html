@@ -281,6 +281,81 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: 2px 14px;
 }
 
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.35);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 40px 16px;
+  overflow-y: auto;
+  z-index: 10;
+}
+
+.overlay[hidden] { display: none; }
+
+.sheet {
+  width: 100%;
+  max-width: 560px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+
+.sheet h2 {
+  margin: 0 0 14px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.sheet label {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.sheet input,
+.sheet textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+  resize: vertical;
+}
+
+.sheet input:focus,
+.sheet textarea:focus { border-color: var(--accent); }
+
+.sheet .info {
+  margin: 4px 0 14px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.sheet .row { display: flex; gap: 8px; }
+
+.sheet button.no {
+  background: var(--bg);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
 .dot {
   display: inline-block;
   width: 7px;
@@ -302,6 +377,7 @@ button:disabled { opacity: 0.5; cursor: default; }
     <span id="plugins"></span>
     <span id="workspace"></span>
   </div>
+  <button id="settingsBtn" type="button">Settings</button>
 </header>
 
 <div class="shell">
@@ -325,6 +401,43 @@ button:disabled { opacity: 0.5; cursor: default; }
     <button id="send" type="submit">Send</button>
   </form>
 </footer>
+
+<div id="settings" class="overlay" hidden>
+  <div class="sheet">
+    <h2>Settings</h2>
+
+    <label>Model
+      <input id="setModel" type="text" spellcheck="false">
+    </label>
+
+    <label>Workspace — one directory per line
+      <textarea id="setWorkspace" rows="3" spellcheck="false"></textarea>
+    </label>
+
+    <label>Source — so editing your own code needs approval
+      <input id="setSource" type="text" spellcheck="false">
+    </label>
+
+    <label>Never touched, whatever the answer
+      <textarea id="setProtected" rows="3" spellcheck="false"></textarea>
+    </label>
+
+    <label>Needs approval before a write
+      <textarea id="setGated" rows="3" spellcheck="false"></textarea>
+    </label>
+
+    <label>Needs approval before it runs
+      <textarea id="setDangerous" rows="4" spellcheck="false"></textarea>
+    </label>
+
+    <div class="info" id="settingsInfo"></div>
+
+    <div class="row">
+      <button id="setSave" type="button">Save</button>
+      <button id="setClose" class="no" type="button">Close</button>
+    </div>
+  </div>
+</div>
 
 <script>
 // ---------------------------------------------------------------------
@@ -534,6 +647,63 @@ function askApproval(id, prompt) {
   lines.appendChild(card);
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
+
+// --- settings --------------------------------------------------------------
+
+const sheet = document.getElementById('settings');
+const setModel = document.getElementById('setModel');
+const setWorkspace = document.getElementById('setWorkspace');
+const setSource = document.getElementById('setSource');
+const setProtected = document.getElementById('setProtected');
+const setGated = document.getElementById('setGated');
+const setDangerous = document.getElementById('setDangerous');
+const settingsInfo = document.getElementById('settingsInfo');
+
+const linesToList = (text) => text.split('\n').map((x) => x.trim()).filter(Boolean);
+
+async function openSettings() {
+  try {
+    const s = await (await fetch('/api/settings')).json();
+    setModel.value = s.model || '';
+    setWorkspace.value = (s.workspace || []).join('\n');
+    setSource.value = s.source || '';
+    setProtected.value = (s.protected || []).join('\n');
+    setGated.value = (s.gated || []).join('\n');
+    setDangerous.value = (s.dangerous || []).join('\n');
+    settingsInfo.textContent =
+      'mounted: ' + (s.mounted || []).join(', ') +
+      '\navailable: ' + (s.available || []).join(', ') +
+      '\nconfig: ' + (s.configPath || '') +
+      '\nsessions: ' + (s.sessionsDir || '');
+    sheet.hidden = false;
+  } catch { /* leave it closed and say nothing */ }
+}
+
+async function saveSettings() {
+  const res = await fetch('/api/settings/set', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: setModel.value.trim(),
+      workspace: linesToList(setWorkspace.value),
+      source: setSource.value.trim(),
+      protected: linesToList(setProtected.value),
+      gated: linesToList(setGated.value),
+      dangerous: linesToList(setDangerous.value),
+    }),
+  });
+
+  if (res.ok) {
+    sheet.hidden = true;
+    loadState();
+  } else {
+    settingsInfo.textContent = await res.text();
+  }
+}
+
+document.getElementById('settingsBtn').addEventListener('click', openSettings);
+document.getElementById('setSave').addEventListener('click', saveSettings);
+document.getElementById('setClose').addEventListener('click', () => { sheet.hidden = true; });
 
 // The status bar.
 async function loadState() {
