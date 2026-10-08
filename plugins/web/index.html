@@ -442,6 +442,166 @@ button:disabled { opacity: 0.5; cursor: default; }
   border-color: var(--line);
 }
 
+/* The settings panel: sections down the left, controls on the right. */
+.sheet.wide {
+  max-width: 860px;
+  display: flex;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.sheet .nav {
+  flex: 0 0 186px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  padding: 16px 10px;
+}
+
+.sheet .nav button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  margin-bottom: 2px;
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.sheet .nav button:hover { background: var(--bg); }
+
+.sheet .nav button.active {
+  background: var(--card);
+  border-color: var(--line);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.sheet .pane {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 22px;
+  max-height: 72vh;
+  overflow-y: auto;
+}
+
+.sheet .field { margin-bottom: 22px; }
+.sheet .field .label { font-size: 13.5px; font-weight: 600; margin-bottom: 2px; }
+.sheet .field .why { color: var(--muted); font-size: 12.5px; margin-bottom: 9px; }
+
+.sheet select,
+.sheet .field input[type=text] {
+  width: 100%;
+  max-width: 420px;
+  padding: 8px 10px;
+  font-family: var(--sans);
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+}
+
+.sheet select:focus,
+.sheet .field input[type=text]:focus { border-color: var(--accent); }
+
+/* Lists you add to and remove from, rather than a box of text to edit. */
+.rows {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  max-width: 420px;
+}
+
+.rows .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rows .row:last-child { border-bottom: none; }
+.rows .row.empty { color: var(--muted); font-family: var(--sans); font-size: 13px; }
+
+.rows .row .x {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 2px;
+}
+
+.rows .row .x:hover { color: var(--danger); }
+
+.addrow { display: flex; gap: 8px; margin-top: 8px; max-width: 420px; }
+
+.addrow input {
+  flex: 1;
+  padding: 7px 10px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  outline: none;
+}
+
+.addrow input:focus { border-color: var(--accent); }
+
+.addrow button {
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.switchrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+
+.switch {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--line);
+  position: relative;
+  cursor: pointer;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: left 0.12s;
+}
+
+.switch.on { background: var(--accent); border-color: var(--accent); }
+.switch.on::after { left: 20px; }
+
+.note-line { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+
 .dot {
   display: inline-block;
   width: 7px;
@@ -486,39 +646,87 @@ button:disabled { opacity: 0.5; cursor: default; }
 </footer>
 
 <div id="settings" class="overlay" hidden>
-  <div class="sheet">
-    <h2>Settings</h2>
+  <div class="sheet wide">
+    <div class="nav">
+      <button type="button" data-pane="general" class="active">General</button>
+      <button type="button" data-pane="permissions">Permissions</button>
+      <button type="button" data-pane="plugins">Plugins</button>
+    </div>
 
-    <label>Model
-      <input id="setModel" type="text" spellcheck="false">
-    </label>
+    <div class="pane">
+      <div id="pane-general">
+        <h2>General</h2>
 
-    <label>Workspace — one directory per line
-      <textarea id="setWorkspace" rows="3" spellcheck="false"></textarea>
-    </label>
+        <div class="field">
+          <div class="label">Model</div>
+          <div class="why">Which model tasks run against.</div>
+          <select id="setModel"></select>
+        </div>
 
-    <label>Source — so editing your own code needs approval
-      <input id="setSource" type="text" spellcheck="false">
-    </label>
+        <div class="field">
+          <div class="label">Workspace</div>
+          <div class="why">Directories the file tools may touch. Anything outside them is refused.</div>
+          <div class="rows" id="wsRows"></div>
+          <div class="addrow">
+            <input id="wsAdd" type="text" placeholder="~/somewhere" spellcheck="false">
+            <button id="wsAddBtn" type="button">Add</button>
+          </div>
+        </div>
 
-    <label>Never touched, whatever the answer
-      <textarea id="setProtected" rows="3" spellcheck="false"></textarea>
-    </label>
+        <div class="field">
+          <div class="label">Source</div>
+          <div class="why">Where your own code lives, so editing it needs approval.</div>
+          <input id="setSource" type="text" spellcheck="false" placeholder="not set">
+        </div>
+      </div>
 
-    <label>Needs approval before a write
-      <textarea id="setGated" rows="3" spellcheck="false"></textarea>
-    </label>
+      <div id="pane-permissions" hidden>
+        <h2>Permissions</h2>
+        <div class="why">What the agent may do without asking. Checked in code before any tool call runs.</div>
 
-    <label>Needs approval before it runs
-      <textarea id="setDangerous" rows="4" spellcheck="false"></textarea>
-    </label>
+        <div class="field">
+          <div class="label">Never touched</div>
+          <div class="why">Refused outright, whatever the answer.</div>
+          <div class="rows" id="protectedRows"></div>
+          <div class="addrow">
+            <input id="protectedAdd" type="text" placeholder="~/path" spellcheck="false">
+            <button id="protectedAddBtn" type="button">Add</button>
+          </div>
+        </div>
 
-    <div class="info" id="settingsInfo"></div>
+        <div class="field">
+          <div class="label">Asks before writing</div>
+          <div class="why">A question appears and waits for a yes or no.</div>
+          <div class="rows" id="gatedRows"></div>
+          <div class="addrow">
+            <input id="gatedAdd" type="text" placeholder="~/path" spellcheck="false">
+            <button id="gatedAddBtn" type="button">Add</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="label">Asks before running</div>
+          <div class="why">Shell commands that need a yes first.</div>
+          <div class="rows" id="dangerousRows"></div>
+          <div class="addrow">
+            <input id="dangerousAdd" type="text" placeholder="rm" spellcheck="false">
+            <button id="dangerousAddBtn" type="button">Add</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pane-plugins" hidden>
+        <h2>Plugins</h2>
+        <div class="why">Everything the harness is made of. Switching one off takes it out of the running harness — the config file is untouched, so this changes now, not next time.</div>
+        <div id="pluginRows"></div>
+      </div>
+    </div>
 
     <div class="row">
-      <button id="setSave" type="button">Save</button>
+      <button id="setSave" type="button">Save changes</button>
       <button id="setClose" class="no" type="button">Close</button>
     </div>
+    <div class="note-line" id="saveNote"></div>
   </div>
 </div>
 
@@ -780,32 +988,178 @@ function askApproval(id, prompt) {
 // --- settings --------------------------------------------------------------
 
 const sheet = document.getElementById('settings');
-const setModel = document.getElementById('setModel');
-const setWorkspace = document.getElementById('setWorkspace');
-const setSource = document.getElementById('setSource');
-const setProtected = document.getElementById('setProtected');
-const setGated = document.getElementById('setGated');
-const setDangerous = document.getElementById('setDangerous');
-const settingsInfo = document.getElementById('settingsInfo');
+const saveNote = document.getElementById('saveNote');
 
-const linesToList = (text) => text.split('\n').map((x) => x.trim()).filter(Boolean);
+let workspaceDraft = [];
+let guardDraft = { protected: [], gated: [], dangerous: [] };
+let modelList = [];
 
-async function openSettings() {
+// The models the provider offers, so one is chosen from a list rather than
+// typed from memory.
+async function loadModelList() {
   try {
-    const s = await (await fetch('/api/settings')).json();
-    setModel.value = s.model || '';
-    setWorkspace.value = (s.workspace || []).join('\n');
-    setSource.value = s.source || '';
-    setProtected.value = (s.protected || []).join('\n');
-    setGated.value = (s.gated || []).join('\n');
-    setDangerous.value = (s.dangerous || []).join('\n');
-    settingsInfo.textContent =
-      'mounted: ' + (s.mounted || []).join(', ') +
-      '\navailable: ' + (s.available || []).join(', ') +
-      '\nconfig: ' + (s.configPath || '') +
-      '\nsessions: ' + (s.sessionsDir || '');
-    sheet.hidden = false;
-  } catch { /* leave it closed and say nothing */ }
+    modelList = await (await fetch('/api/models')).json();
+  } catch {
+    modelList = [];
+  }
+}
+
+function fillModels(current) {
+  const sel = document.getElementById('setModel');
+  sel.innerHTML = '';
+  const list = modelList.length ? modelList : (current ? [current] : []);
+  for (const m of list) {
+    const o = document.createElement('option');
+    o.value = m;
+    o.textContent = m;
+    sel.appendChild(o);
+  }
+  if (current) sel.value = current;
+}
+
+// A list of removable rows, rather than a box of text to edit by hand.
+function drawRows(id, items, onRemove) {
+  const box = document.getElementById(id);
+  box.innerHTML = '';
+  if (!items.length) {
+    const r = document.createElement('div');
+    r.className = 'row empty';
+    r.textContent = 'nothing set';
+    box.appendChild(r);
+    return;
+  }
+  items.forEach((item, i) => {
+    const r = document.createElement('div');
+    r.className = 'row';
+
+    const t = document.createElement('span');
+    t.textContent = item;
+
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.textContent = '×';
+    x.title = 'Remove';
+    x.addEventListener('click', () => onRemove(i));
+
+    r.appendChild(t);
+    r.appendChild(x);
+    box.appendChild(r);
+  });
+}
+
+function redrawRows() {
+  drawRows('wsRows', workspaceDraft, (i) => { workspaceDraft.splice(i, 1); redrawRows(); });
+  drawRows('protectedRows', guardDraft.protected, (i) => { guardDraft.protected.splice(i, 1); redrawRows(); });
+  drawRows('gatedRows', guardDraft.gated, (i) => { guardDraft.gated.splice(i, 1); redrawRows(); });
+  drawRows('dangerousRows', guardDraft.dangerous, (i) => { guardDraft.dangerous.splice(i, 1); redrawRows(); });
+}
+
+function adder(inputId, btnId, apply) {
+  const go = () => {
+    const el = document.getElementById(inputId);
+    const v = el.value.trim();
+    if (!v) return;
+    apply(v);
+    el.value = '';
+    redrawRows();
+  };
+  document.getElementById(btnId).addEventListener('click', go);
+  document.getElementById(inputId).addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); go(); }
+  });
+}
+
+adder('wsAdd', 'wsAddBtn', (v) => workspaceDraft.push(v));
+adder('protectedAdd', 'protectedAddBtn', (v) => guardDraft.protected.push(v));
+adder('gatedAdd', 'gatedAddBtn', (v) => guardDraft.gated.push(v));
+adder('dangerousAdd', 'dangerousAddBtn', (v) => guardDraft.dangerous.push(v));
+
+function selectPane(which) {
+  for (const b of sheet.querySelectorAll('.nav button')) {
+    b.classList.toggle('active', b.dataset.pane === which);
+  }
+  for (const id of ['general', 'permissions', 'plugins']) {
+    document.getElementById('pane-' + id).hidden = id !== which;
+  }
+  if (which === 'plugins') drawPlugins();
+}
+
+// Every plugin the harness knows about, with a switch. Switching one acts on
+// the running harness; the config file is untouched, so it comes back on the
+// next start.
+async function drawPlugins() {
+  let data;
+  try {
+    data = await (await fetch('/api/plugins')).json();
+  } catch {
+    data = { mounted: [], available: [] };
+  }
+
+  const mounted = data.mounted || [];
+  const all = Array.from(new Set(mounted.concat(data.available || []))).sort();
+
+  const box = document.getElementById('pluginRows');
+  box.innerHTML = '';
+
+  for (const name of all) {
+    const on = mounted.includes(name);
+
+    const row = document.createElement('div');
+    row.className = 'switchrow';
+
+    const sw = document.createElement('button');
+    sw.type = 'button';
+    sw.className = 'switch' + (on ? ' on' : '');
+    sw.title = on ? 'mounted — click to take it out' : 'not mounted — click to add it';
+
+    const label = document.createElement('span');
+    label.textContent = name;
+    label.style.fontFamily = 'var(--mono)';
+    label.style.fontSize = '12.5px';
+
+    sw.addEventListener('click', async () => {
+      sw.disabled = true;
+      const res = await fetch('/api/plugins/set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, on: !on }),
+      });
+      saveNote.textContent = res.ok
+        ? name + (on ? ' taken out' : ' added')
+        : await res.text();
+      drawPlugins();
+    });
+
+    row.appendChild(sw);
+    row.appendChild(label);
+    box.appendChild(row);
+  }
+}
+
+async function openSettings(which) {
+  let s;
+  try {
+    s = await (await fetch('/api/settings')).json();
+  } catch {
+    return;
+  }
+
+  await loadModelList();
+  fillModels(s.model);
+  document.getElementById('setSource').value = s.source || '';
+
+  workspaceDraft = (s.workspace || []).slice();
+  guardDraft = {
+    protected: (s.protected || []).slice(),
+    gated: (s.gated || []).slice(),
+    dangerous: (s.dangerous || []).slice(),
+  };
+  redrawRows();
+
+  saveNote.textContent = '';
+  sheet.hidden = false;
+  selectPane(which || 'general');
 }
 
 async function saveSettings() {
@@ -813,21 +1167,17 @@ async function saveSettings() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: setModel.value.trim(),
-      workspace: linesToList(setWorkspace.value),
-      source: setSource.value.trim(),
-      protected: linesToList(setProtected.value),
-      gated: linesToList(setGated.value),
-      dangerous: linesToList(setDangerous.value),
+      model: document.getElementById('setModel').value.trim(),
+      workspace: workspaceDraft,
+      source: document.getElementById('setSource').value.trim(),
+      protected: guardDraft.protected,
+      gated: guardDraft.gated,
+      dangerous: guardDraft.dangerous,
     }),
   });
 
-  if (res.ok) {
-    sheet.hidden = true;
-    loadState();
-  } else {
-    settingsInfo.textContent = await res.text();
-  }
+  saveNote.textContent = res.ok ? 'Saved.' : await res.text();
+  if (res.ok) loadState();
 }
 
 document.getElementById('newBtn').addEventListener('click', async () => {
@@ -838,9 +1188,13 @@ document.getElementById('newBtn').addEventListener('click', async () => {
     body: JSON.stringify({ line: '/new' }),
   });
 });
-document.getElementById('settingsBtn').addEventListener('click', openSettings);
+document.getElementById('settingsBtn').addEventListener('click', () => openSettings('general'));
 document.getElementById('setSave').addEventListener('click', saveSettings);
 document.getElementById('setClose').addEventListener('click', () => { sheet.hidden = true; });
+
+for (const b of sheet.querySelectorAll('.nav button')) {
+  b.addEventListener('click', () => selectPane(b.dataset.pane));
+}
 
 // The status bar.
 async function loadState() {

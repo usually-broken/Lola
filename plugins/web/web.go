@@ -136,6 +136,7 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
 	mux.HandleFunc("/api/commands", u.commandsList)
+	mux.HandleFunc("/api/models", u.models)
 	mux.HandleFunc("/api/settings", u.settingsGet)
 	mux.HandleFunc("/api/settings/set", u.settingsSet)
 
@@ -484,6 +485,38 @@ func (u *ui) settingsSet(w http.ResponseWriter, r *http.Request) {
 	u.broadcast(event{Kind: "state"})
 	u.broadcast(event{Kind: "settings"})
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// modelLister is a provider that can say what models it offers. Optional: a
+// provider that cannot list them still works, and the screen falls back to
+// offering only the one in use.
+type modelLister interface {
+	Models(context.Context) ([]string, error)
+}
+
+// models reports what the provider offers, so a model can be chosen from a
+// control instead of remembered and typed.
+func (u *ui) models(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	lister, ok := u.rt.Provider.(modelLister)
+	if !ok {
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	list, err := lister.Models(ctx)
+	if err != nil {
+		// Not fatal: the screen shows the model in use and says so.
+		log.Printf("web: could not list models: %v", err)
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+
+	_ = json.NewEncoder(w).Encode(list)
 }
 
 // --- the plugin tree -------------------------------------------------------
