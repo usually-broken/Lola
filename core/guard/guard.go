@@ -169,6 +169,24 @@ func (r *Rules) SourceOf() string {
 	return r.Source
 }
 
+// Lists returns copies of the policy lists, for a settings screen.
+func (r *Rules) Lists() (protected, gated, dangerous []string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return append([]string(nil), r.Protected...),
+		append([]string(nil), r.Gated...),
+		append([]string(nil), r.Dangerous...)
+}
+
+// SetLists replaces the policy lists while the harness is running.
+func (r *Rules) SetLists(protected, gated, dangerous []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.Protected = protected
+	r.Gated = gated
+	r.Dangerous = dangerous
+}
+
 // Check decides on a tool call.
 func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 	r.mu.RLock()

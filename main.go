@@ -18,6 +18,7 @@ import (
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/session"
+	"github.com/usually-broken/lola/core/settings"
 	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/core/workspace"
 	"github.com/usually-broken/lola/plugins/agentloop"
@@ -342,6 +343,10 @@ func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, roots *worksp
 		SessionsDir: sessionsDir(),
 		Workspace:   roots,
 		Guard:       guardRules,
+		Settings: settings.New(
+			model, roots, guardRules, tree.Names(), plugin.Names(),
+			configPath, sessionsDir(),
+		),
 	}, nil
 }
 

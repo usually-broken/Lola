@@ -129,6 +129,8 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
 	mux.HandleFunc("/api/commands", u.commandsList)
+	mux.HandleFunc("/api/settings", u.settingsGet)
+	mux.HandleFunc("/api/settings/set", u.settingsSet)
 
 	srv := &http.Server{
 		Addr:              u.addr,
@@ -179,7 +181,7 @@ type stateResponse struct {
 
 func (u *ui) state(w http.ResponseWriter, r *http.Request) {
 	s := stateResponse{
-		Model:       u.rt.Model,
+		Model:       u.model(),
 		Plugins:     u.rt.Plugins,
 		ConfigPath:  u.rt.ConfigPath,
 		SessionsDir: u.rt.SessionsDir,
@@ -328,9 +330,9 @@ func (u *ui) run(task string) {
 	if w, ok := u.rt.Agent.(interface {
 		RunWatched(context.Context, llm.Provider, string, string, func(llm.ToolCall)) (agent.Result, error)
 	}); ok {
-		res, err = w.RunWatched(ctx, u.rt.Provider, u.rt.Model, task, onStep)
+		res, err = w.RunWatched(ctx, u.rt.Provider, u.model(), task, onStep)
 	} else {
-		res, err = u.rt.Agent.Run(ctx, u.rt.Provider, u.rt.Model, task)
+		res, err = u.rt.Agent.Run(ctx, u.rt.Provider, u.model(), task)
 	}
 
 	if err != nil {
@@ -394,6 +396,87 @@ func (u *ui) commandsList(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// model is the one the next run will use. Settings are the source of truth
+// when they are present, so a change made in a settings screen takes effect.
+func (u *ui) model() string {
+	if u.rt.Settings != nil {
+		return u.rt.Settings.Model()
+	}
+	return u.rt.Model
+}
+
+// settingsGet reports everything a settings screen needs to draw itself.
+func (u *ui) settingsGet(w http.ResponseWriter, r *http.Request) {
+	if u.rt.Settings == nil {
+		http.Error(w, "web: settings are not available", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(u.rt.Settings.Snapshot())
+}
+
+// settingsPatch is what a settings screen may change. A field left out is left
+// alone, so a screen can send only what the person touched.
+type settingsPatch struct {
+	Model     *string   `json:"model"`
+	Workspace *[]string `json:"workspace"`
+	Source    *string   `json:"source"`
+	Protected *[]string `json:"protected"`
+	Gated     *[]string `json:"gated"`
+	Dangerous *[]string `json:"dangerous"`
+}
+
+func (u *ui) settingsSet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if u.rt.Settings == nil {
+		http.Error(w, "web: settings are not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	var patch settingsPatch
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+
+	if patch.Model != nil {
+		u.rt.Settings.SetModel(*patch.Model)
+		u.rt.Model = *patch.Model
+	}
+
+	if patch.Workspace != nil {
+		if err := u.rt.Settings.SetWorkspace(*patch.Workspace...); err != nil {
+			http.Error(w, "web: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+
+	if patch.Source != nil {
+		u.rt.Settings.SetSource(*patch.Source)
+	}
+
+	if patch.Protected != nil || patch.Gated != nil || patch.Dangerous != nil {
+		var protected, gated, dangerous []string
+		if patch.Protected != nil {
+			protected = *patch.Protected
+		}
+		if patch.Gated != nil {
+			gated = *patch.Gated
+		}
+		if patch.Dangerous != nil {
+			dangerous = *patch.Dangerous
+		}
+		u.rt.Settings.SetGuard(protected, gated, dangerous)
+	}
+
+	u.broadcast(event{Kind: "state"})
+	u.broadcast(event{Kind: "settings"})
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // --- approvals ------------------------------------------------------------
@@ -493,10 +576,14 @@ func (u *ui) registerCommands() {
 			Description: "show or change the model",
 			Run: func(args []string) (string, error) {
 				if len(args) == 0 {
-					return "model: " + u.rt.Model, nil
+					return "model: " + u.model(), nil
 				}
 				u.rt.Model = args[0]
+				if u.rt.Settings != nil {
+					u.rt.Settings.SetModel(args[0])
+				}
 				u.broadcast(event{Kind: "state"})
+				u.broadcast(event{Kind: "settings"})
 				return "model is now " + args[0], nil
 			},
 		},
