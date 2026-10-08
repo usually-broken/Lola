@@ -225,6 +225,50 @@ func (t *Tree) Names() []string {
 	return names
 }
 
+// MountOne adds a single plugin to a running tree, built by name.
+//
+// It deliberately does not behave like Build. Build is all-or-nothing because
+// it runs at startup, where a half-built tree is no use. This runs while the
+// harness is up, so an unknown name, or one already mounted, must leave the
+// tree exactly as it was rather than tearing down what is working.
+func (t *Tree) MountOne(deps plugin.Deps, name string) error {
+	for _, m := range t.mounted {
+		if m.name == name {
+			return fmt.Errorf("config: %s is already mounted", name)
+		}
+	}
+
+	p, err := plugin.Build(name, deps)
+	if err != nil {
+		return err
+	}
+
+	teardown, err := p.Setup()
+	if err != nil {
+		return fmt.Errorf("config: setup %s: %w", name, err)
+	}
+
+	t.mounted = append(t.mounted, mountedPlugin{name: name, plugin: p, teardown: teardown})
+	return nil
+}
+
+// UnmountOne removes a single plugin by name and leaves the rest mounted.
+func (t *Tree) UnmountOne(name string) error {
+	for i, m := range t.mounted {
+		if m.name != name {
+			continue
+		}
+
+		var err error
+		if m.teardown != nil {
+			err = m.teardown()
+		}
+		t.mounted = append(t.mounted[:i], t.mounted[i+1:]...)
+		return err
+	}
+	return fmt.Errorf("config: %s is not mounted", name)
+}
+
 // Get returns the mounted plugin built under the given name, so a caller can
 // reach a capability a plugin contributed. Returns false if it is not mounted.
 func (t *Tree) Get(name string) (core.Plugin, bool) {

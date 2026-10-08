@@ -77,6 +77,10 @@ header h1 {
 
 #status b { font-weight: 600; color: var(--ink); }
 
+/* The only other thing in the header: pushed to the far right, where a
+   settings control belongs, instead of butted up against the wordmark. */
+#settingsBtn { margin-left: auto; }
+
 .shell {
   flex: 1;
   display: flex;
@@ -84,8 +88,12 @@ header h1 {
 }
 
 #side {
-  flex: 0 0 250px;
-  width: 250px;
+  /* dsh's real numbers, read out of its layout source: 280 default, clamped
+     264-420, collapsing to a 56px rail below 1024. */
+  flex: 0 0 280px;
+  width: 280px;
+  min-width: 264px;
+  max-width: 420px;
   border-right: 1px solid var(--line);
   background: var(--bg);
   overflow-y: auto;
@@ -102,6 +110,22 @@ header h1 {
 }
 
 #side h2:not(:first-child) { margin-top: 20px; }
+
+.new {
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 9px 11px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.new:hover { border-color: var(--accent); color: var(--accent); }
 
 .list { display: flex; flex-direction: column; gap: 4px; }
 
@@ -135,7 +159,7 @@ header h1 {
 
 .list .empty { font-size: 12px; color: var(--muted); padding: 4px 2px; }
 
-@media (max-width: 760px) {
+@media (max-width: 1024px) {
   #side { display: none; }
 }
 
@@ -156,13 +180,47 @@ header h1 {
 }
 
 .msg {
-  padding: 10px 14px;
+  padding: 11px 15px;
   border-radius: var(--radius);
   border: 1px solid var(--line);
   background: var(--card);
-  white-space: pre-wrap;
   word-wrap: break-word;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
+
+/* What is inside a message: headings, lists, inline code and fenced code
+   blocks, so an answer reads as something written rather than dumped. */
+.msg p { margin: 0 0 9px; }
+.msg p:last-child { margin-bottom: 0; }
+.msg h3 { margin: 4px 0 8px; font-size: 15px; }
+.msg ul { margin: 0 0 9px; padding-left: 20px; }
+
+.msg code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.msg pre {
+  margin: 9px 0;
+  padding: 11px 13px;
+  background: #0f172a;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.msg pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #e2e8f0;
+}
+
+.msg.you code { background: rgba(255, 255, 255, 0.18); border-color: transparent; color: inherit; }
+.msg.you pre { background: rgba(0, 0, 0, 0.25); }
 
 .msg.you {
   background: var(--accent);
@@ -176,10 +234,14 @@ header h1 {
 
 .step {
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--muted);
-  padding: 2px 14px;
-  white-space: pre-wrap;
+  background: var(--card);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 7px 11px;
+  align-self: flex-start;
+  max-width: 90%;
   word-wrap: break-word;
 }
 
@@ -197,6 +259,30 @@ header h1 {
   font-size: 13px;
   text-align: center;
   padding: 8px 0;
+}
+
+/* The empty state. Centred in the space it has, so the pane reads as waiting
+   rather than as a gap with a line of text stuck near the top. */
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 58vh;
+  text-align: center;
+}
+
+.hero .hi {
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.hero p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
 }
 
 footer {
@@ -372,25 +458,22 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 <header>
   <h1>LOLA</h1>
-  <div id="status">
-    <span><span id="dot" class="dot"></span><b id="model">&mdash;</b></span>
-    <span id="plugins"></span>
-    <span id="workspace"></span>
-  </div>
   <button id="settingsBtn" type="button">Settings</button>
 </header>
 
 <div class="shell">
   <aside id="side">
+    <button id="newBtn" type="button" class="new">+&nbsp; New session</button>
     <h2>Sessions</h2>
     <div id="sessions" class="list"><div class="empty">none yet</div></div>
-    <h2>Commands</h2>
-    <div id="commands" class="list"></div>
   </aside>
 
   <main id="transcript">
     <div class="wrap" id="lines">
-      <div class="note">Say something, or give it a task.</div>
+      <div class="hero" id="empty">
+        <div class="hi">What are we building?</div>
+        <p>Ask for a task, or just talk.</p>
+      </div>
     </div>
   </main>
 </div>
@@ -450,7 +533,6 @@ const transcript = document.getElementById('transcript');
 const form = document.getElementById('composer');
 const input = document.getElementById('input');
 const sendBtn = document.getElementById('send');
-const dot = document.getElementById('dot');
 
 let busy = false;
 let atBottom = true;
@@ -460,9 +542,51 @@ transcript.addEventListener('scroll', () => {
   atBottom = transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight - 40;
 });
 
+// Everything is escaped before anything is tagged, so a reply cannot inject
+// markup into the page. Deliberately small: fenced code, inline code, bold,
+// headings and lists.
+function esc(s) {
+  return s.replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+function markdown(text) {
+  const parts = esc(text).split(/```/);
+  let out = '';
+
+  parts.forEach((chunk, i) => {
+    if (i % 2 === 1) {
+      const nl = chunk.indexOf('\n');
+      const code = nl === -1 ? chunk : chunk.slice(nl + 1);
+      out += '<pre><code>' + code.replace(/\n$/, '') + '</code></pre>';
+      return;
+    }
+
+    let body = chunk;
+    body = body.replace(/`([^`]+)`/g, '<code>$1</code>');
+    body = body.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+
+    out += body.split(/\n{2,}/).map((block) => {
+      if (!block.trim()) return '';
+      if (/^\s*[-*]\s+/m.test(block)) {
+        const items = block.split('\n').filter((l) => l.trim())
+          .map((l) => '<li>' + l.replace(/^\s*[-*]\s+/, '') + '</li>').join('');
+        return '<ul>' + items + '</ul>';
+      }
+      if (/^#{1,6}\s/.test(block.trim())) {
+        return '<h3>' + block.trim().replace(/^#{1,6}\s+/, '') + '</h3>';
+      }
+      return '<p>' + block.trim().replace(/\n/g, '<br>') + '</p>';
+    }).join('');
+  });
+
+  return out;
+}
+
 function add(cls, text, tool) {
-  const note = lines.querySelector('.note');
-  if (note) note.remove();
+  const empty = document.getElementById('empty');
+  if (empty) empty.remove();
 
   const el = document.createElement('div');
   el.className = cls;
@@ -472,6 +596,8 @@ function add(cls, text, tool) {
     b.textContent = '→ ' + tool;
     el.appendChild(b);
     el.appendChild(document.createTextNode('  ' + (text || '')));
+  } else if (cls.indexOf('msg') === 0 && cls.indexOf('err') === -1) {
+    el.innerHTML = markdown(text || '');
   } else {
     el.textContent = text;
   }
@@ -480,9 +606,39 @@ function add(cls, text, tool) {
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
 
+// How long ago a session was last touched, so the list reads like a list of
+// recent conversations rather than a set of identifiers.
+function ago(iso) {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return '';
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return m + 'm ago';
+  const h = Math.round(m / 60);
+  if (h < 24) return h + 'h ago';
+  return Math.round(h / 24) + 'd ago';
+}
+
+// What the pane shows before anything has been said.
+function emptyState() {
+  const hero = document.createElement('div');
+  hero.className = 'hero';
+  hero.id = 'empty';
+
+  const hi = document.createElement('div');
+  hi.className = 'hi';
+  hi.textContent = 'What are we building?';
+
+  const p = document.createElement('p');
+  p.textContent = 'Ask for a task, or just talk.';
+
+  hero.appendChild(hi);
+  hero.appendChild(p);
+  return hero;
+}
+
 function setBusy(state) {
   busy = state;
-  dot.className = state ? 'dot on' : 'dot';
   sendBtn.disabled = state;
   sendBtn.textContent = state ? 'Working…' : 'Send';
 }
@@ -512,7 +668,6 @@ stream.onmessage = (e) => {
 // --- sessions and commands ------------------------------------------------
 
 const sessionsBox = document.getElementById('sessions');
-const commandsBox = document.getElementById('commands');
 
 async function loadSessions() {
   try {
@@ -531,7 +686,7 @@ async function loadSessions() {
       b.textContent = s.title || s.id;
       const meta = document.createElement('span');
       meta.className = 'meta';
-      meta.textContent = s.id + ' · ' + s.count + ' messages';
+      meta.textContent = ago(s.updated) + ' · ' + s.count + ' messages';
       b.appendChild(meta);
       b.addEventListener('click', () => resumeSession(s.id));
       sessionsBox.appendChild(b);
@@ -553,29 +708,6 @@ async function resumeSession(id) {
   if (!res.ok) add('msg err', await res.text());
 }
 
-// Show what the interface can do, so you do not have to know /help exists.
-async function loadCommands() {
-  try {
-    const rows = await (await fetch('/api/commands')).json();
-    commandsBox.innerHTML = '';
-    for (const c of rows) {
-      const usage = c.usage || ('/' + c.name);
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = usage;
-      const meta = document.createElement('span');
-      meta.className = 'meta';
-      meta.textContent = c.description;
-      b.appendChild(meta);
-      b.addEventListener('click', () => {
-        input.value = usage.split(' ')[0] + ' ';
-        input.focus();
-      });
-      commandsBox.appendChild(b);
-    }
-  } catch { /* leave it */ }
-}
-
 // Redraw the conversation from the harness's own history, which is what makes
 // a resumed session show up rather than an empty transcript.
 async function loadHistory() {
@@ -583,10 +715,7 @@ async function loadHistory() {
     const msgs = await (await fetch('/api/history')).json();
     lines.innerHTML = '';
     if (!msgs.length) {
-      const n = document.createElement('div');
-      n.className = 'note';
-      n.textContent = 'Say something, or give it a task.';
-      lines.appendChild(n);
+      lines.appendChild(emptyState());
       return;
     }
     for (const m of msgs) {
@@ -605,8 +734,8 @@ stream.onerror = () => { /* EventSource reconnects on its own */ };
 // A gated tool call is waiting on an answer. Sending one lets it continue;
 // sending nothing leaves the harness refusing, which is the safe direction.
 function askApproval(id, prompt) {
-  const note = lines.querySelector('.note');
-  if (note) note.remove();
+  const empty = document.getElementById('empty');
+  if (empty) empty.remove();
 
   const card = document.createElement('div');
   card.className = 'approval';
@@ -701,6 +830,14 @@ async function saveSettings() {
   }
 }
 
+document.getElementById('newBtn').addEventListener('click', async () => {
+  input.value = '';
+  await fetch('/api/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ line: '/new' }),
+  });
+});
 document.getElementById('settingsBtn').addEventListener('click', openSettings);
 document.getElementById('setSave').addEventListener('click', saveSettings);
 document.getElementById('setClose').addEventListener('click', () => { sheet.hidden = true; });
@@ -709,17 +846,11 @@ document.getElementById('setClose').addEventListener('click', () => { sheet.hidd
 async function loadState() {
   try {
     const s = await (await fetch('/api/state')).json();
-    document.getElementById('model').textContent = s.model || '—';
-    document.getElementById('plugins').textContent =
-      (s.plugins || []).length + ' plugins';
-    document.getElementById('workspace').textContent =
-      (s.workspace || []).join(', ') || 'no workspace';
     setBusy(!!s.busy);
   } catch { /* the stream will tell us when it is back */ }
 }
 loadState();
 loadSessions();
-loadCommands();
 
 // Sending.
 form.addEventListener('submit', async (e) => {

@@ -36,6 +36,31 @@ type Deps struct {
 	// Commands is the command registry, for plugins that contribute commands
 	// the interface can offer.
 	Commands *commands.Registry
+
+	// Plugins is the tree itself: what is mounted, what could be, and how to
+	// change it. Nil when the tree is not exposed, which is the default.
+	Plugins Plugins
+}
+
+// Plugins is the plugin tree as something else sees it: a frontend that wants
+// to show what the harness is made of, and change it while it runs.
+//
+// It is an interface on Deps rather than a concrete registry so that whatever
+// draws an interface depends on the shape and not on the package that owns the
+// tree. It is also the only way a plugin can reach the tree, which keeps the
+// rule intact: nothing gets the tree except the thing mounting plugins.
+type Plugins interface {
+	// Mounted lists the plugins currently in the tree, in mount order.
+	Mounted() []string
+
+	// Available lists every plugin that could be mounted, sorted.
+	Available() []string
+
+	// Mount builds a plugin by name and adds it to the running tree.
+	Mount(name string) error
+
+	// Unmount removes a plugin from the running tree and leaves the rest.
+	Unmount(name string) error
 }
 
 // Factory builds one plugin from Deps.
