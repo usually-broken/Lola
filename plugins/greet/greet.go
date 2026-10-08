@@ -13,13 +13,17 @@ import (
 )
 
 func init() {
-	plugin.Register("greet", func(plugin.Deps) (core.Plugin, error) {
-		return &Plugin{}, nil
+	plugin.Register("greet", func(d plugin.Deps) (core.Plugin, error) {
+		return &Plugin{panes: d.Panes}, nil
 	})
 }
 
-// Plugin prints a line when it joins the tree and another when it leaves.
-type Plugin struct{}
+// Plugin prints a line when it joins the tree and another when it leaves. It
+// also offers a panel, so there is one complete example of a plugin that puts
+// something in the interface rather than only in the log.
+type Plugin struct {
+	panes plugin.Panes
+}
 
 // Name identifies this plugin in the registry.
 func (p *Plugin) Name() string { return "greet" }
@@ -27,6 +31,17 @@ func (p *Plugin) Name() string { return "greet" }
 // Setup mounts the plugin and returns its teardown.
 func (p *Plugin) Setup() (func() error, error) {
 	fmt.Println("greet: hello from the tree")
+
+	if p.panes != nil {
+		p.panes.Add(plugin.Pane{
+			Slot:  "details",
+			Title: "Greet",
+			Rows: []plugin.Row{
+				{Label: "plugin", Value: "greet"},
+				{Label: "what it does", Value: "nothing useful"},
+			},
+		})
+	}
 
 	return func() error {
 		fmt.Println("greet: goodbye from the tree")

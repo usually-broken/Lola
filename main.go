@@ -28,6 +28,7 @@ import (
 	// actually mount is decided by lola.yaml, not by this import.
 	_ "github.com/usually-broken/lola/plugins/all"
 
+	"github.com/usually-broken/lola/panes"
 	"github.com/usually-broken/lola/registry/config"
 )
 
@@ -135,7 +136,12 @@ func main() {
 	// The tree is handed to plugins as a seam, so an interface can show what
 	// the harness is made of and toggle it. The control needs the tree and the
 	// tree needs the control, so it is filled in straight after the build.
-	deps := plugin.Deps{Tools: toolRegistry, Workspace: roots, Commands: commandRegistry}
+	deps := plugin.Deps{
+		Tools:     toolRegistry,
+		Workspace: roots,
+		Commands:  commandRegistry,
+		Panes:     panes.New(),
+	}
 	control := &treeControl{deps: deps}
 	deps.Plugins = control
 

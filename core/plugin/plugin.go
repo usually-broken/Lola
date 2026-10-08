@@ -40,6 +40,46 @@ type Deps struct {
 	// Plugins is the tree itself: what is mounted, what could be, and how to
 	// change it. Nil when the tree is not exposed, which is the default.
 	Plugins Plugins
+
+	// Panes is where a plugin offers a panel to the interface. Nil means the
+	// interface is not accepting them, which is the default.
+	Panes Panes
+}
+
+// Pane is a panel a plugin contributes to the interface: where it goes, what
+// it is called, and where the interface can fetch what it shows.
+//
+// Deliberately not a component. A frontend here is a page, a terminal, or
+// something not written yet, so a pane is described rather than drawn: the
+// frontend decides how to render it, and a plugin that says nothing about
+// drawing still gets a panel.
+type Pane struct {
+	// Slot is the place it goes: "details" for now.
+	Slot string `json:"slot"`
+
+	// Title is what the interface labels it.
+	Title string `json:"title"`
+
+	// Rows is what it shows: label and value pairs the frontend lays out
+	// however suits it.
+	Rows []Row `json:"rows,omitempty"`
+}
+
+// Row is one line in a pane.
+type Row struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// Panes is where plugins offer panels. An interface on Deps for the same
+// reason as the rest: whatever draws the page depends on the shape, not on
+// the package that holds the list.
+type Panes interface {
+	// Add contributes a pane. Called by a plugin during its setup.
+	Add(pane Pane)
+
+	// All lists the panes contributed, in the order they were added.
+	All() []Pane
 }
 
 // Plugins is the plugin tree as something else sees it: a frontend that wants

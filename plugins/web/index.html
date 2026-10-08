@@ -78,14 +78,24 @@ body {
 
 #details[hidden] { display: none; }
 
-.details-head {
+.pane-title {
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--muted);
-  margin-bottom: 10px;
+  margin: 0 0 10px;
 }
+
+.pane-row { padding: 4px 0; }
+
+.pane-label {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.pane-value { font-family: var(--mono); font-size: 12.5px; }
 
 .brand {
   padding: 4px 10px 16px;
@@ -686,7 +696,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   </main>
 
   <aside id="details" hidden>
-    <div class="details-head">Details</div>
     <div class="details-body"></div>
   </aside>
 </div>
@@ -912,6 +921,7 @@ stream.onmessage = (e) => {
     case 'busy':     setBusy(ev.busy); break;
     case 'command':  add('cmd', ev.text); break;
     case 'state':    loadState(); break;
+    case 'plugins':  loadPanes(); break;
     case 'sessions': loadSessions(); break;
     case 'history':  loadHistory(); break;
     case 'cleared':  input.value = ''; input.style.height = 'auto'; loadHistory(); break;
@@ -1242,6 +1252,57 @@ for (const b of sheet.querySelectorAll('.nav button')) {
   b.addEventListener('click', () => selectPane(b.dataset.pane));
 }
 
+// The panels plugins have offered. The frame does not know in advance what
+// will arrive: it asks what has been contributed, and puts each one in the
+// place it asked to go. With nothing offered, the place stays closed.
+async function loadPanes() {
+  let list;
+  try {
+    list = await (await fetch('/api/panes')).json();
+  } catch {
+    return;
+  }
+
+  const details = document.getElementById('details');
+  const body = document.querySelector('#details .details-body');
+  const here = (list || []).filter((p) => p.slot === 'details');
+
+  body.innerHTML = '';
+
+  if (!here.length) {
+    details.hidden = true;
+    return;
+  }
+
+  for (const pane of here) {
+    if (pane.title) {
+      const t = document.createElement('div');
+      t.className = 'pane-title';
+      t.textContent = pane.title;
+      body.appendChild(t);
+    }
+
+    for (const row of (pane.rows || [])) {
+      const r = document.createElement('div');
+      r.className = 'pane-row';
+
+      const l = document.createElement('span');
+      l.className = 'pane-label';
+      l.textContent = row.label;
+
+      const v = document.createElement('span');
+      v.className = 'pane-value';
+      v.textContent = row.value;
+
+      r.appendChild(l);
+      r.appendChild(v);
+      body.appendChild(r);
+    }
+  }
+
+  details.hidden = false;
+}
+
 // The status bar.
 async function loadState() {
   try {
@@ -1251,6 +1312,7 @@ async function loadState() {
 }
 loadState();
 loadSessions();
+loadPanes();
 
 // Sending.
 form.addEventListener('submit', async (e) => {

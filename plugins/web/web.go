@@ -40,7 +40,7 @@ const DefaultAddr = "127.0.0.1:8765"
 
 func init() {
 	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, ui: &ui{}}, nil
+		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, ui: &ui{}}, nil
 	})
 }
 
@@ -49,6 +49,7 @@ type Plugin struct {
 	addr     string
 	commands *commands.Registry
 	tree     plugin.Plugins
+	panes    plugin.Panes
 	ui       *ui
 }
 
@@ -86,6 +87,9 @@ func (p *Plugin) theUI() *ui {
 	if p.ui.tree == nil {
 		p.ui.tree = p.tree
 	}
+	if p.ui.panes == nil {
+		p.ui.panes = p.panes
+	}
 	return p.ui
 }
 
@@ -96,6 +100,7 @@ type ui struct {
 	store    *session.Store
 	commands *commands.Registry
 	tree     plugin.Plugins
+	panes    plugin.Panes
 
 	mu      sync.Mutex
 	clients map[chan event]struct{}
@@ -132,6 +137,7 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/sessions", u.sessions)
 	mux.HandleFunc("/api/command", u.command)
 	mux.HandleFunc("/api/plugins", u.pluginsGet)
+	mux.HandleFunc("/api/panes", u.panesGet)
 	mux.HandleFunc("/api/plugins/set", u.pluginsSet)
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
@@ -517,6 +523,18 @@ func (u *ui) models(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = json.NewEncoder(w).Encode(list)
+}
+
+// panesGet lists the panels plugins have offered, so the page can put them in
+// the places the frame provides. An empty list is normal: it means nothing has
+// offered one.
+func (u *ui) panesGet(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if u.panes == nil {
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+	_ = json.NewEncoder(w).Encode(u.panes.All())
 }
 
 // --- the plugin tree -------------------------------------------------------
