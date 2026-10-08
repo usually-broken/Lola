@@ -180,6 +180,44 @@ button {
 
 button:disabled { opacity: 0.5; cursor: default; }
 
+.approval {
+  border: 1px solid var(--accent);
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.approval p {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.approval .row { display: flex; gap: 8px; }
+
+.approval button {
+  padding: 7px 16px;
+  font-size: 13px;
+}
+
+.approval button.no {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.cmd {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  padding: 2px 14px;
+}
+
 .dot {
   display: inline-block;
   width: 7px;
@@ -211,7 +249,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 <footer>
   <form id="composer">
-    <textarea id="input" rows="1" placeholder="Ask Lola to do something…" autofocus></textarea>
+    <textarea id="input" rows="1" placeholder="Ask Lola to do something… or /help for commands" autofocus></textarea>
     <button id="send" type="submit">Send</button>
   </form>
 </footer>
@@ -272,15 +310,64 @@ stream.onmessage = (e) => {
   try { ev = JSON.parse(e.data); } catch { return; }
 
   switch (ev.kind) {
-    case 'user':   add('msg you', ev.text); break;
-    case 'step':   add('step', ev.text, ev.tool); break;
-    case 'answer': add('msg lola', ev.text); break;
-    case 'error':  add('msg err', ev.text); break;
-    case 'busy':   setBusy(ev.busy); break;
+    case 'user':     add('msg you', ev.text); break;
+    case 'step':     add('step', ev.text, ev.tool); break;
+    case 'answer':   add('msg lola', ev.text); break;
+    case 'error':    add('msg err', ev.text); break;
+    case 'busy':     setBusy(ev.busy); break;
+    case 'command':  add('cmd', ev.text); break;
+    case 'state':    loadState(); break;
+    case 'approval': askApproval(ev.id, ev.text); break;
   }
 };
 
 stream.onerror = () => { /* EventSource reconnects on its own */ };
+
+// A gated tool call is waiting on an answer. Sending one lets it continue;
+// sending nothing leaves the harness refusing, which is the safe direction.
+function askApproval(id, prompt) {
+  const note = lines.querySelector('.note');
+  if (note) note.remove();
+
+  const card = document.createElement('div');
+  card.className = 'approval';
+
+  const p = document.createElement('p');
+  p.textContent = prompt;
+  card.appendChild(p);
+
+  const row = document.createElement('div');
+  row.className = 'row';
+
+  const yes = document.createElement('button');
+  yes.textContent = 'Yes, do it';
+
+  const no = document.createElement('button');
+  no.className = 'no';
+  no.textContent = 'No';
+
+  const answer = async (allow) => {
+    yes.disabled = true;
+    no.disabled = true;
+    try {
+      await fetch('/api/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, allow }),
+      });
+    } catch { /* the guard refuses on its own if this never lands */ }
+  };
+
+  yes.addEventListener('click', () => answer(true));
+  no.addEventListener('click', () => answer(false));
+
+  row.appendChild(yes);
+  row.appendChild(no);
+  card.appendChild(row);
+
+  lines.appendChild(card);
+  if (atBottom) transcript.scrollTop = transcript.scrollHeight;
+}
 
 // The status bar.
 async function loadState() {
@@ -305,11 +392,18 @@ form.addEventListener('submit', async (e) => {
   input.value = '';
   input.style.height = 'auto';
 
-  const res = await fetch('/api/send', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
-  });
+  // A line starting with a slash is a command, not a task.
+  const res = text.startsWith('/')
+    ? await fetch('/api/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ line: text }),
+      })
+    : await fetch('/api/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
 
   if (!res.ok) {
     add('msg err', await res.text());

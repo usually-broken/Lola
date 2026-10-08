@@ -16,13 +16,16 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/agent"
+	"github.com/usually-broken/lola/core/commands"
 	"github.com/usually-broken/lola/core/frontend"
+	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/session"
@@ -37,13 +40,15 @@ const DefaultAddr = "127.0.0.1:8765"
 
 func init() {
 	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{addr: DefaultAddr}, nil
+		return &Plugin{addr: DefaultAddr, commands: d.Commands, ui: &ui{}}, nil
 	})
 }
 
 // Plugin serves the harness as a web page.
 type Plugin struct {
-	addr string
+	addr     string
+	commands *commands.Registry
+	ui       *ui
 }
 
 // Name identifies this plugin.
@@ -53,20 +58,44 @@ func (p *Plugin) Name() string { return "web" }
 func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
 
 // Frontend returns the seam this plugin contributes: a browser frontend.
-func (p *Plugin) Frontend() frontend.Frontend { return &ui{addr: p.addr} }
+func (p *Plugin) Frontend() frontend.Frontend {
+	u := p.theUI()
+	u.addr = p.addr
+	return u
+}
+
+// Approver returns the consent seam, so a gated tool call stops and asks in the
+// browser rather than being refused outright. Without this the guard keeps its
+// refuse-all default and every gated call simply fails.
+func (p *Plugin) Approver() guard.Approver { return p.theUI() }
 
 // SetAddr changes where the interface will listen. It must be called before
 // the frontend is run.
 func (p *Plugin) SetAddr(addr string) { p.addr = addr }
 
+// theUI returns the one interface instance, creating it if needed, so that the
+// frontend and the approver are the same object.
+func (p *Plugin) theUI() *ui {
+	if p.ui == nil {
+		p.ui = &ui{}
+	}
+	if p.ui.commands == nil {
+		p.ui.commands = p.commands
+	}
+	return p.ui
+}
+
 // ui is the browser frontend itself.
 type ui struct {
-	addr  string
-	rt    frontend.Runtime
-	store *session.Store
+	addr     string
+	rt       frontend.Runtime
+	store    *session.Store
+	commands *commands.Registry
 
 	mu      sync.Mutex
 	clients map[chan event]struct{}
+	pending map[string]chan guard.Approval
+	nextID  int
 	busy    bool
 	current string
 }
@@ -77,6 +106,9 @@ type event struct {
 	Text string `json:"text,omitempty"`
 	Tool string `json:"tool,omitempty"`
 	Busy bool   `json:"busy,omitempty"`
+
+	// ID identifies an approval question, so the answer can be matched to it.
+	ID string `json:"id,omitempty"`
 }
 
 // Run serves the interface until the context is cancelled.
@@ -84,6 +116,8 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	u.rt = rt
 	u.store = session.NewStore(rt.SessionsDir)
 	u.clients = make(map[chan event]struct{})
+	u.pending = make(map[string]chan guard.Approval)
+	u.registerCommands()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", u.index)
@@ -91,6 +125,8 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/events", u.events)
 	mux.HandleFunc("/api/send", u.send)
 	mux.HandleFunc("/api/sessions", u.sessions)
+	mux.HandleFunc("/api/command", u.command)
+	mux.HandleFunc("/api/approve", u.approve)
 
 	srv := &http.Server{
 		Addr:              u.addr,
@@ -300,6 +336,199 @@ func (u *ui) run(task string) {
 		return
 	}
 	u.broadcast(event{Kind: "answer", Text: res.Content})
+}
+
+// --- approvals ------------------------------------------------------------
+
+// Approve asks the browser and waits for the answer. Implementing this is what
+// makes a gated tool call stop and ask rather than simply fail.
+func (u *ui) Approve(ctx context.Context, prompt string) guard.Approval {
+	u.mu.Lock()
+	u.nextID++
+	id := strconv.Itoa(u.nextID)
+	reply := make(chan guard.Approval, 1)
+	u.pending[id] = reply
+	u.mu.Unlock()
+
+	defer func() {
+		u.mu.Lock()
+		delete(u.pending, id)
+		u.mu.Unlock()
+	}()
+
+	u.broadcast(event{Kind: "approval", ID: id, Text: prompt})
+
+	select {
+	case answer := <-reply:
+		return answer
+	case <-ctx.Done():
+		// Nobody answered in time. Refusing is the safe direction.
+		return guard.Unavailable
+	}
+}
+
+type approveRequest struct {
+	ID    string `json:"id"`
+	Allow bool   `json:"allow"`
+}
+
+func (u *ui) approve(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req approveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+
+	u.mu.Lock()
+	reply, ok := u.pending[req.ID]
+	u.mu.Unlock()
+
+	if !ok {
+		http.Error(w, "web: no such question", http.StatusNotFound)
+		return
+	}
+
+	answer := guard.Denied
+	if req.Allow {
+		answer = guard.Approved
+	}
+	reply <- answer
+
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// --- commands -------------------------------------------------------------
+
+// registerCommands puts the interface's own commands into the registry. These
+// are the settings: /model, /workspace and /source change things live, and
+// anything else registered shows up in /help too.
+func (u *ui) registerCommands() {
+	if u.commands == nil {
+		u.commands = commands.New()
+	}
+
+	defs := []commands.Command{
+		{
+			Name:        "help",
+			Description: "list the commands",
+			Run: func([]string) (string, error) {
+				var b strings.Builder
+				b.WriteString("Commands:")
+				for _, c := range u.commands.All() {
+					usage := c.Usage
+					if usage == "" {
+						usage = "/" + c.Name
+					}
+					fmt.Fprintf(&b, "\n  %-22s %s", usage, c.Description)
+				}
+				return b.String(), nil
+			},
+		},
+		{
+			Name:        "model",
+			Usage:       "/model [name]",
+			Description: "show or change the model",
+			Run: func(args []string) (string, error) {
+				if len(args) == 0 {
+					return "model: " + u.rt.Model, nil
+				}
+				u.rt.Model = args[0]
+				u.broadcast(event{Kind: "state"})
+				return "model is now " + args[0], nil
+			},
+		},
+		{
+			Name:        "workspace",
+			Usage:       "/workspace [dir ...]",
+			Description: "show or change where the agent may write",
+			Run: func(args []string) (string, error) {
+				if u.rt.Workspace == nil {
+					return "no workspace is configured", nil
+				}
+				if len(args) == 0 {
+					dirs := u.rt.Workspace.Dirs()
+					if len(dirs) == 0 {
+						return "no workspace is configured", nil
+					}
+					return "workspace:\n  " + strings.Join(dirs, "\n  "), nil
+				}
+				if err := u.rt.Workspace.Set(args...); err != nil {
+					return "", err
+				}
+				u.broadcast(event{Kind: "state"})
+				return "workspace is now:\n  " + strings.Join(u.rt.Workspace.Dirs(), "\n  "), nil
+			},
+		},
+		{
+			Name:        "source",
+			Usage:       "/source [dir]",
+			Description: "show or change where the harness's own source lives",
+			Run: func(args []string) (string, error) {
+				if u.rt.Guard == nil {
+					return "no guard is configured", nil
+				}
+				if len(args) == 0 {
+					src := u.rt.Guard.SourceOf()
+					if src == "" {
+						return "no source is set, so editing your own code is not gated", nil
+					}
+					return "source: " + src, nil
+				}
+				u.rt.Guard.SetSource(args[0])
+				return "source is now " + args[0], nil
+			},
+		},
+	}
+
+	for _, c := range defs {
+		_ = u.commands.Register(c)
+	}
+}
+
+type commandRequest struct {
+	Line string `json:"line"`
+}
+
+func (u *ui) command(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req commandRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+
+	name, args := commands.Split(req.Line)
+	if name == "" {
+		http.Error(w, "web: empty command", http.StatusBadRequest)
+		return
+	}
+
+	c, ok := u.commands.Get(name)
+	if !ok {
+		u.broadcast(event{Kind: "command", Text: "unknown command: /" + name + " (try /help)"})
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	out, err := c.Run(args)
+	if err != nil {
+		u.broadcast(event{Kind: "command", Text: "error: " + err.Error()})
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	if out != "" {
+		u.broadcast(event{Kind: "command", Text: out})
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // --- connected clients ----------------------------------------------------

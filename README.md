@@ -169,6 +169,13 @@ a run's steps appear as they happen rather than all at the end.
 
 It listens on loopback only, so it is for this machine and not the network.
 
+A line starting with `/` is a command, through the same registry the TUI uses —
+`/help`, `/model`, `/workspace`, `/source`. Those are the settings, changed
+live.
+
+When the guard needs approval, the question appears in the transcript with a yes
+and a no. Nothing answers and it refuses.
+
 The theme is a single block of CSS variables at the top of
 `plugins/web/index.html`. Change those and the whole interface follows.
 
