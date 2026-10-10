@@ -66,10 +66,11 @@ func (p *Plugin) Frontend() frontend.Frontend {
 	return u
 }
 
-// Approver returns the consent seam, so a gated tool call stops and asks in the
-// browser rather than being refused outright. Without this the guard keeps its
-// refuse-all default and every gated call simply fails.
-func (p *Plugin) Approver() guard.Approver { return p.theUI() }
+// Approver returns the consent seam. It lives on the frontend rather than on
+// the plugin wrapper, because the frontend is the object the harness actually
+// holds and checks. Hung off the plugin it was never reached, so the guard kept
+// its refuse-all default and every gated call failed instead of asking.
+func (u *ui) Approver() guard.Approver { return u }
 
 // SetAddr changes where the interface will listen. It must be called before
 // the frontend is run.
@@ -435,6 +436,7 @@ func (u *ui) settingsGet(w http.ResponseWriter, r *http.Request) {
 // alone, so a screen can send only what the person touched.
 type settingsPatch struct {
 	Model     *string   `json:"model"`
+	Mode      *string   `json:"mode"`
 	Workspace *[]string `json:"workspace"`
 	Source    *string   `json:"source"`
 	Protected *[]string `json:"protected"`
@@ -461,6 +463,13 @@ func (u *ui) settingsSet(w http.ResponseWriter, r *http.Request) {
 	if patch.Model != nil {
 		u.rt.Settings.SetModel(*patch.Model)
 		u.rt.Model = *patch.Model
+	}
+
+	if patch.Mode != nil {
+		if err := u.rt.Settings.SetMode(*patch.Mode); err != nil {
+			http.Error(w, "web: "+err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 
 	if patch.Workspace != nil {
@@ -944,8 +953,10 @@ func (u *ui) push(ch chan event, ev event) {
 	}
 }
 
-// ensure the interface really is a frontend and a plugin
+// ensure the interface really is a frontend and a plugin, and that the object
+// the harness runs is also the one that can ask a person.
 var (
-	_ core.Plugin       = (*Plugin)(nil)
-	_ frontend.Frontend = (*ui)(nil)
+	_ interface{ Approver() guard.Approver } = (*ui)(nil)
+	_ core.Plugin                            = (*Plugin)(nil)
+	_ frontend.Frontend                      = (*ui)(nil)
 )

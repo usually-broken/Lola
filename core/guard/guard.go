@@ -57,6 +57,42 @@ const (
 	Unavailable
 )
 
+// Mode is how much consent the harness asks for before it acts. It is the one
+// setting that decides whether a person is in the loop at all.
+type Mode string
+
+const (
+	// ModeWorkspace is the default: work inside the workspace runs, and the
+	// gated paths and dangerous commands still stop and ask.
+	ModeWorkspace Mode = "workspace"
+
+	// ModeAsk stops and asks before every write and every command.
+	ModeAsk Mode = "ask"
+
+	// ModeOpen runs without asking. The protected paths are still refused:
+	// that is a wall, not a preference.
+	ModeOpen Mode = "open"
+)
+
+// Valid reports whether the mode is one we know.
+func (m Mode) Valid() bool {
+	switch m {
+	case ModeWorkspace, ModeAsk, ModeOpen:
+		return true
+	}
+	return false
+}
+
+// ParseMode reads a mode from a string. An unknown name is an error rather than
+// a silent fallback, so a typo cannot quietly loosen the guard.
+func ParseMode(s string) (Mode, error) {
+	m := Mode(s)
+	if !m.Valid() {
+		return "", fmt.Errorf("guard: unknown mode %q", s)
+	}
+	return m, nil
+}
+
 // Approver is asked when the guard returns Ask. A frontend supplies one; the
 // TUI can put a question on screen, and the command line supplies one that
 // always answers Unavailable.
@@ -101,6 +137,10 @@ type Rules struct {
 
 	// Dangerous are shell commands that need consent.
 	Dangerous []string
+
+	// mode is how much consent to ask for. Empty reads as the default, so a
+	// Rules built before modes existed behaves the way it always did.
+	mode Mode
 }
 
 // Default returns the built-in rules for a harness home, plus a source tree if
@@ -187,10 +227,34 @@ func (r *Rules) SetLists(protected, gated, dangerous []string) {
 	r.Dangerous = dangerous
 }
 
+// ModeOf is the mode in force. An unset value reads as the default rather than
+// as "no mode at all".
+func (r *Rules) ModeOf() Mode {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.mode == "" {
+		return ModeWorkspace
+	}
+	return r.mode
+}
+
+// SetMode changes how much consent the guard asks for, while the harness runs.
+func (r *Rules) SetMode(m Mode) error {
+	if !m.Valid() {
+		return fmt.Errorf("guard: unknown mode %q", string(m))
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.mode = m
+	return nil
+}
+
 // Check decides on a tool call.
 func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+
+	mode := r.mode
 
 	switch toolName {
 	case "write_file", "read_file":
@@ -198,17 +262,26 @@ func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 		if path == "" {
 			return Allow // the tool itself will complain about missing arguments
 		}
+		// A protected path is a wall rather than a preference: no mode opens
+		// it, because that is what makes it safe to hand the harness more rope.
 		if r.isProtected(path) {
 			return Deny
 		}
-		if r.isGated(path) {
+		if mode == ModeOpen {
+			return Allow
+		}
+		// Reading changes nothing, so there is nothing to consent to.
+		if toolName == "write_file" && (mode == ModeAsk || r.isGated(path)) {
 			return Ask
 		}
 		return Allow
 
 	case "run_shell":
 		command := stringField(args, "command")
-		if r.isDangerous(command) {
+		if mode == ModeOpen {
+			return Allow
+		}
+		if mode == ModeAsk || r.isDangerous(command) {
 			return Ask
 		}
 		return Allow
