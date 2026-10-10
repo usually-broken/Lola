@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -14,31 +15,38 @@ import (
 type recorder struct {
 	entry Entry
 	key   string
-	reply string
 }
 
 func (r *recorder) Name() string { return "recorder" }
 
 func (r *recorder) Complete(context.Context, llm.Request) (llm.Response, error) {
-	return llm.Response{Content: r.entry.Name + ":" + r.reply}, nil
+	return llm.Response{Content: r.entry.Name}, nil
 }
 
-func newRecorderBuilder(built *[]Entry) Builder {
+// builder builds recorders and remembers the keys they were handed.
+func builder(keys map[string]string) Builder {
 	return func(e Entry, key string) llm.Provider {
-		*built = append(*built, e)
-		return &recorder{entry: e, key: key, reply: "answered"}
+		keys[e.Name] = key
+		return &recorder{entry: e, key: key}
 	}
 }
 
-func TestTheFirstProviderIsTheOneInUse(t *testing.T) {
-	var built []Entry
-	r, err := New(newRecorderBuilder(&built),
+func twoProviders(t *testing.T) (*Registry, map[string]string) {
+	t.Helper()
+
+	keys := map[string]string{}
+	r, err := New(builder(keys),
 		Entry{Name: "local", URL: "http://127.0.0.1:11434/v1"},
 		Entry{Name: "cloud", URL: "https://example.invalid/v1"},
 	)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	return r, keys
+}
+
+func TestTheFirstProviderIsTheOneInUse(t *testing.T) {
+	r, _ := twoProviders(t)
 
 	if got := r.Current(); got != "local" {
 		t.Fatalf("current = %q, want local", got)
@@ -48,20 +56,13 @@ func TestTheFirstProviderIsTheOneInUse(t *testing.T) {
 // The point of the seam: a switch has to reach the next call, or the endpoint is
 // still fixed in practice.
 func TestSwitchingReachesTheNextCall(t *testing.T) {
-	var built []Entry
-	r, err := New(newRecorderBuilder(&built),
-		Entry{Name: "local", URL: "http://127.0.0.1:11434/v1"},
-		Entry{Name: "cloud", URL: "https://example.invalid/v1"},
-	)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	r, _ := twoProviders(t)
 
 	res, err := r.Complete(context.Background(), llm.Request{})
 	if err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
-	if !strings.HasPrefix(res.Content, "local:") {
+	if res.Content != "local" {
 		t.Fatalf("the first call went to %q, want local", res.Content)
 	}
 
@@ -73,17 +74,13 @@ func TestSwitchingReachesTheNextCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Complete after the switch: %v", err)
 	}
-	if !strings.HasPrefix(res.Content, "cloud:") {
+	if res.Content != "cloud" {
 		t.Fatalf("the call after the switch went to %q, want cloud", res.Content)
 	}
 }
 
 func TestAnUnknownProviderIsRefusedAndChangesNothing(t *testing.T) {
-	var built []Entry
-	r, err := New(newRecorderBuilder(&built), Entry{Name: "local", URL: "http://127.0.0.1:11434/v1"})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	r, _ := twoProviders(t)
 
 	if err := r.Set("nonsense"); err == nil {
 		t.Fatal("switching to an unknown provider was allowed")
@@ -94,19 +91,15 @@ func TestAnUnknownProviderIsRefusedAndChangesNothing(t *testing.T) {
 }
 
 func TestAKeyIsReadFromTheEnvironmentAtCallTime(t *testing.T) {
-	const name = "provtest"
+	t.Setenv("PROVTEST_API_KEY", "from-the-environment")
 
-	t.Setenv(KeyEnvFor(name), "secret-value")
-
-	var built []Entry
-	keys := map[string]string{}
-	build := func(e Entry, key string) llm.Provider {
-		built = append(built, e)
-		keys[e.Name] = key
-		return &recorder{entry: e}
+	entries, err := Entries([]Spec{{Name: "provtest", URL: "https://example.invalid/v1", Key: "PROVTEST_API_KEY"}})
+	if err != nil {
+		t.Fatalf("Entries: %v", err)
 	}
 
-	r, err := New(build, Entry{Name: name, URL: "https://example.invalid/v1", KeyEnv: KeyEnvFor(name)})
+	keys := map[string]string{}
+	r, err := New(builder(keys), entries...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -114,30 +107,65 @@ func TestAKeyIsReadFromTheEnvironmentAtCallTime(t *testing.T) {
 		t.Fatalf("Complete: %v", err)
 	}
 
-	if keys[name] != "secret-value" {
-		t.Fatalf("the key handed to the provider was %q", keys[name])
+	if keys["provtest"] != "from-the-environment" {
+		t.Fatalf("the key handed to the provider was %q", keys["provtest"])
+	}
+}
+
+// A key written into the config is used as it is, and it never goes near a page.
+func TestALiteralKeyIsUsedAsIsAndNeverSerialised(t *testing.T) {
+	const secret = "sk-live-do-not-leak-me"
+
+	entries, err := Entries([]Spec{{Name: "cloud", URL: "https://example.invalid/v1", Key: secret}})
+	if err != nil {
+		t.Fatalf("Entries: %v", err)
+	}
+	if entries[0].KeyFrom != "config" {
+		t.Fatalf("keyFrom = %q, want config", entries[0].KeyFrom)
 	}
 
-	// The key is a value in the environment, not something the harness stores
-	// or lists: it is nowhere in the entries.
-	for _, e := range r.All() {
-		if strings.Contains(e.KeyEnv, "secret-value") {
-			t.Fatal("the key leaked into the entry")
-		}
+	keys := map[string]string{}
+	r, err := New(builder(keys), entries...)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if _, err := r.Complete(context.Background(), llm.Request{}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if keys["cloud"] != secret {
+		t.Fatal("a literal key was not handed to the provider")
+	}
+
+	wire, err := json.Marshal(r.All())
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if strings.Contains(string(wire), secret) {
+		t.Fatalf("the key was serialised: %s", wire)
+	}
+	if !strings.Contains(string(wire), "config") {
+		t.Fatalf("a page cannot tell where the key came from: %s", wire)
 	}
 }
 
 func TestMissingKeyIsNotAnErrorSoLocalEndpointsStillWork(t *testing.T) {
-	os.Unsetenv(KeyEnvFor("nokey"))
+	os.Unsetenv("NOKEY_API_KEY")
 
-	var built []Entry
-	r, err := New(newRecorderBuilder(&built), Entry{Name: "nokey", URL: "http://127.0.0.1:11434/v1", KeyEnv: KeyEnvFor("nokey")})
+	entries, err := Entries([]Spec{{Name: "nokey", URL: "http://127.0.0.1:11434/v1", Key: "NOKEY_API_KEY"}})
+	if err != nil {
+		t.Fatalf("Entries: %v", err)
+	}
+
+	keys := map[string]string{}
+	r, err := New(builder(keys), entries...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-
 	if _, err := r.Complete(context.Background(), llm.Request{}); err != nil {
 		t.Fatalf("a local endpoint with no key should still work: %v", err)
+	}
+	if keys["nokey"] != "" {
+		t.Fatalf("a key was invented: %q", keys["nokey"])
 	}
 }
 
@@ -159,21 +187,32 @@ func TestNewRefusesWhatItCannotUse(t *testing.T) {
 	}
 }
 
-func TestParseSpecReadsNameAndURLAndNamesTheKeyVariable(t *testing.T) {
-	e, err := ParseSpec("  openrouter = https://openrouter.ai/api/v1  ")
+// The rule for keys: a variable's name is read from the environment, and
+// anything else is the key itself. The safe reading is also the natural one.
+func TestEntriesWorksOutWhereAKeyComesFrom(t *testing.T) {
+	entries, err := Entries([]Spec{
+		{Name: "local", URL: "http://127.0.0.1:11434/v1"},
+		{Name: "openrouter", URL: "https://openrouter.ai/api/v1", Key: "OPENROUTER_API_KEY"},
+		{Name: "pasted", URL: "https://example.invalid/v1", Key: "sk-abc-123"},
+	})
 	if err != nil {
-		t.Fatalf("ParseSpec: %v", err)
-	}
-	if e.Name != "openrouter" || e.URL != "https://openrouter.ai/api/v1" {
-		t.Fatalf("parsed %+v", e)
-	}
-	if e.KeyEnv != "OPENROUTER_API_KEY" {
-		t.Fatalf("keyEnv = %q, want OPENROUTER_API_KEY", e.KeyEnv)
+		t.Fatalf("Entries: %v", err)
 	}
 
-	for _, bad := range []string{"", "local", "=http://x", "local="} {
-		if _, err := ParseSpec(bad); err == nil {
-			t.Errorf("ParseSpec accepted %q", bad)
-		}
+	if entries[0].KeyFrom != "" {
+		t.Errorf("a provider with no key says its key comes from %q", entries[0].KeyFrom)
+	}
+	if entries[1].KeyFrom != "OPENROUTER_API_KEY" {
+		t.Errorf("a variable name was not recognised: %q", entries[1].KeyFrom)
+	}
+	if entries[2].KeyFrom != "config" {
+		t.Errorf("a pasted key was not recognised: %q", entries[2].KeyFrom)
+	}
+
+	if _, err := Entries([]Spec{{Name: "", URL: "x"}}); err == nil {
+		t.Error("Entries accepted an entry with no name")
+	}
+	if _, err := Entries([]Spec{{Name: "x"}}); err == nil {
+		t.Error("Entries accepted an entry with no url")
 	}
 }

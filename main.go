@@ -168,20 +168,24 @@ func main() {
 	// Where model calls go, decided once for every way of running: the flag if
 	// it was given, so an experiment needs no config edit, and otherwise the
 	// config file, where the first endpoint listed is the one we start on.
-	endpoints := cfg.Providers
+	specs := make([]providers.Spec, 0, len(cfg.Providers))
+	for _, p := range cfg.Providers {
+		specs = append(specs, providers.Spec{Name: p.Name, URL: p.URL, Key: p.Key})
+	}
 	if *baseURL != "" {
-		endpoints = []string{"command line=" + *baseURL}
+		specs = []providers.Spec{{Name: "command line", URL: *baseURL}}
 	}
-	if len(endpoints) == 0 {
-		endpoints = []string{"local=" + openai.DefaultBaseURL}
+	if len(specs) == 0 {
+		specs = []providers.Spec{{Name: "local", URL: openai.DefaultBaseURL}}
 	}
-	specs, err := providers.ParseSpecs(endpoints)
+
+	entries, err := providers.Entries(specs)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
 	modelCalls, err := providers.New(func(e providers.Entry, key string) llm.Provider {
 		return openai.New(openai.Options{BaseURL: e.URL, APIKey: key})
-	}, specs...)
+	}, entries...)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}

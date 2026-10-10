@@ -29,9 +29,24 @@ type Config struct {
 	// Guard is the guard policy, if the config supplies one.
 	Guard GuardSpec
 
-	// Providers is where model calls can go, as "name=url" items. The first is
+	// Providers is where model calls can go, in the order listed. The first is
 	// the one the harness starts on.
-	Providers []string
+	Providers []ProviderSpec
+}
+
+// ProviderSpec is one entry in the providers list: an endpoint, a name for it,
+// and where its key comes from if it needs one at all.
+type ProviderSpec struct {
+	// Name is what a person sees: "local", "openrouter".
+	Name string
+
+	// URL is the endpoint root, without /chat/completions.
+	URL string
+
+	// Key is either the name of an environment variable to read the key from,
+	// or the key itself. The variable name is the better habit: then there is
+	// nothing secret in this file, and nothing secret can end up in a commit.
+	Key string
 }
 
 // GuardSpec is the guard policy a config can set. Each list, when non-empty,
@@ -89,6 +104,10 @@ func Parse(data []byte) (*Config, error) {
 	cfg := &Config{}
 	section, sub := "", "" // the list block, and inside a guard block its sub-list
 
+	// The provider entry being read, and the indentation of the line that opened
+	// it. A field line indented further than its "- " belongs to that entry.
+	open, openIndent := -1, 0
+
 	for n, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimRight(raw, " 	\r")
 		line = stripInlineComment(line)
@@ -98,18 +117,20 @@ func Parse(data []byte) (*Config, error) {
 			continue
 		}
 
+		indent := len(line) - len(strings.TrimLeft(line, " 	"))
+
 		switch {
 		case strings.HasPrefix(trimmed, "plugins:"):
-			section, sub = "plugins", ""
+			section, sub, open = "plugins", "", -1
 
 		case strings.HasPrefix(trimmed, "workspace:"):
-			section, sub = "workspace", ""
+			section, sub, open = "workspace", "", -1
 
 		case strings.HasPrefix(trimmed, "guard:"):
-			section, sub = "guard", ""
+			section, sub, open = "guard", "", -1
 
 		case strings.HasPrefix(trimmed, "providers:"):
-			section, sub = "providers", ""
+			section, sub, open = "providers", "", -1
 
 		case strings.HasPrefix(trimmed, "protected:"),
 			strings.HasPrefix(trimmed, "gated:"),
@@ -128,13 +149,44 @@ func Parse(data []byte) (*Config, error) {
 			if value == "" {
 				return nil, fmt.Errorf("config: line %d: empty value", n+1)
 			}
+
+			if section == "providers" {
+				// An entry can be written out in full, one field per line:
+				//
+				//	providers:
+				//	  - name: openrouter
+				//	    url: https://openrouter.ai/api/v1
+				//	    key: OPENROUTER_API_KEY
+				//
+				// or as a shorthand, which is handy for a one-off:
+				//
+				//	providers:
+				//	  - local=http://127.0.0.1:11434/v1
+				if field, rest, ok := splitField(value); ok {
+					cfg.Providers = append(cfg.Providers, ProviderSpec{})
+					open, openIndent = len(cfg.Providers)-1, indent
+					if err := setProviderField(&cfg.Providers[open], field, rest, n+1); err != nil {
+						return nil, err
+					}
+					continue
+				}
+
+				entry, err := parseShorthand(value)
+				if err != nil {
+					return nil, fmt.Errorf("config: line %d: %w", n+1, err)
+				}
+				cfg.Providers = append(cfg.Providers, entry)
+				open = -1
+				continue
+			}
+
+			open = -1
+
 			switch {
 			case section == "plugins":
 				cfg.Plugins = append(cfg.Plugins, value)
 			case section == "workspace":
 				cfg.Workspace = append(cfg.Workspace, value)
-			case section == "providers":
-				cfg.Providers = append(cfg.Providers, value)
 			case sub == "protected":
 				cfg.Guard.Protected = append(cfg.Guard.Protected, value)
 			case sub == "gated":
@@ -143,12 +195,100 @@ func Parse(data []byte) (*Config, error) {
 				cfg.Guard.Dangerous = append(cfg.Guard.Dangerous, value)
 			}
 
+		case open >= 0 && indent > openIndent:
+			// A field of the provider entry above it.
+			field, rest, ok := splitField(trimmed)
+			if !ok {
+				return nil, fmt.Errorf("config: line %d: unexpected %q", n+1, trimmed)
+			}
+			if err := setProviderField(&cfg.Providers[open], field, rest, n+1); err != nil {
+				return nil, err
+			}
+
 		default:
 			return nil, fmt.Errorf("config: line %d: unexpected %q", n+1, trimmed)
 		}
 	}
 
+	// Check the providers once everything is read, so the error can name one.
+	for i, p := range cfg.Providers {
+		if p.Name == "" {
+			return nil, fmt.Errorf("config: provider at position %d has no name", i+1)
+		}
+		if p.URL == "" {
+			return nil, fmt.Errorf("config: provider %q has no url", p.Name)
+		}
+	}
+
 	return cfg, nil
+}
+
+// splitField reads "field: value". Only a plain field name counts, so a URL is
+// never mistaken for one: "name: local" is a field, "local=http://…" is not.
+func splitField(line string) (field, value string, ok bool) {
+	field, value, found := strings.Cut(line, ":")
+	if !found {
+		return "", "", false
+	}
+
+	field = strings.ToLower(strings.TrimSpace(field))
+	value = strings.Trim(strings.TrimSpace(value), `"'"`)
+
+	if field == "" {
+		return "", "", false
+	}
+	for _, r := range field {
+		switch {
+		case r >= 'a' && r <= 'z', r == '_':
+		default:
+			return "", "", false
+		}
+	}
+	return field, value, true
+}
+
+// setProviderField fills one field of a provider entry being read.
+func setProviderField(p *ProviderSpec, field, value string, line int) error {
+	switch field {
+	case "name":
+		p.Name = value
+	case "url":
+		p.URL = value
+	case "key":
+		p.Key = value
+	default:
+		return fmt.Errorf("config: line %d: %q is not a provider field (name, url, key)", line, field)
+	}
+	return nil
+}
+
+// parseShorthand reads "name=url". The key, if the endpoint needs one, is looked
+// for in an environment variable named after the provider — NAME_API_KEY — so
+// the shorthand never carries a secret either.
+func parseShorthand(spec string) (ProviderSpec, error) {
+	name, url, found := strings.Cut(spec, "=")
+	name, url = strings.TrimSpace(name), strings.TrimSpace(url)
+
+	if !found || name == "" || url == "" {
+		return ProviderSpec{}, fmt.Errorf("%q is not name=url, or name: over a url: line", spec)
+	}
+	return ProviderSpec{Name: name, URL: url, Key: keyEnvFor(name)}, nil
+}
+
+// keyEnvFor is the environment variable a provider's key is looked for in: the
+// name, upper-cased, with anything that is not a letter or a digit turned into
+// an underscore, and _API_KEY on the end.
+func keyEnvFor(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(name) {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('_')
+		}
+	}
+	return b.String() + "_API_KEY"
 }
 
 // stripInlineComment removes a trailing "# comment" from a line, respecting

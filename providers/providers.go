@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/usually-broken/lola/core/llm"
@@ -31,10 +30,14 @@ type Entry struct {
 	// URL is the endpoint root, without /chat/completions.
 	URL string `json:"url"`
 
-	// KeyEnv names the environment variable this endpoint's key is read from.
-	// A variable's name is not a secret; its value never leaves this package
-	// except as an Authorization header.
-	KeyEnv string `json:"keyEnv,omitempty"`
+	// KeyFrom says where the key comes from, for a page to show: the name of an
+	// environment variable, or "config" when it was written into the file. It is
+	// never the key. Empty means the endpoint needs none.
+	KeyFrom string `json:"keyFrom,omitempty"`
+
+	// Key is either the variable to read the key from or the key itself, and it
+	// is never serialised: a page gets names and URLs, never secrets.
+	Key string `json:"-"`
 }
 
 // Builder makes the provider for an entry, given the key read for it. It is
@@ -176,53 +179,87 @@ func (r *Registry) provider() (llm.Provider, error) {
 	}
 
 	var key string
-	if e.KeyEnv != "" {
-		key = os.Getenv(e.KeyEnv)
+	if e.Key != "" {
+		key = e.resolveKey()
 	}
 	return build(e, key), nil
 }
 
-// KeyEnvFor is the environment variable a provider's key is read from: the
-// provider's name, upper-cased, with anything that is not a letter or a digit
-// turned into an underscore, and _API_KEY on the end. So "openrouter" reads
-// OPENROUTER_API_KEY, and there is no syntax for keys on purpose.
-func KeyEnvFor(name string) string {
-	var b strings.Builder
-	for _, r := range strings.ToUpper(name) {
-		switch {
-		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		default:
-			b.WriteRune('_')
-		}
-	}
-	return b.String() + "_API_KEY"
+// Spec is a provider as the config declares it.
+type Spec struct {
+	// Name is what a person sees.
+	Name string
+
+	// URL is the endpoint root, without /chat/completions.
+	URL string
+
+	// Key is either the name of an environment variable to read the key from,
+	// or the key itself. Empty means the endpoint needs none.
+	Key string
 }
 
-// ParseSpec reads one config item: "name=url". Anything else is an error rather
-// than a guess, because a provider with no endpoint is no use and a silent
-// fallback would send calls somewhere nobody asked for.
-func ParseSpec(spec string) (Entry, error) {
-	name, url, found := strings.Cut(spec, "=")
-	name, url = strings.TrimSpace(name), strings.TrimSpace(url)
-
-	if !found || name == "" || url == "" {
-		return Entry{}, fmt.Errorf("providers: %q is not name=url", spec)
-	}
-	return Entry{Name: name, URL: url, KeyEnv: KeyEnvFor(name)}, nil
-}
-
-// ParseSpecs reads a whole config list.
-func ParseSpecs(specs []string) ([]Entry, error) {
+// Entries turns config specs into entries, working out for each one whether its
+// key is a variable to read or a key to use.
+func Entries(specs []Spec) ([]Entry, error) {
 	out := make([]Entry, 0, len(specs))
 	for _, s := range specs {
-		e, err := ParseSpec(s)
-		if err != nil {
-			return nil, err
+		if s.Name == "" {
+			return nil, fmt.Errorf("providers: an entry has no name")
 		}
-		out = append(out, e)
+		if s.URL == "" {
+			return nil, fmt.Errorf("providers: %s has no url", s.Name)
+		}
+		out = append(out, entryFor(s))
 	}
 	return out, nil
+}
+
+// entryFor works out where an entry's key comes from. An environment variable
+// name is letters, digits and underscores and nothing else, and a key is
+// essentially never that shape — so the safe reading is also the natural one:
+// `key: OPENROUTER_API_KEY` reads the environment, and `key: sk-…` is taken as
+// the key itself.
+func entryFor(s Spec) Entry {
+	e := Entry{Name: s.Name, URL: s.URL}
+
+	switch {
+	case s.Key == "":
+	case looksLikeEnvName(s.Key):
+		e.Key, e.KeyFrom = s.Key, s.Key
+	default:
+		e.Key, e.KeyFrom = s.Key, "config"
+	}
+
+	return e
+}
+
+// resolveKey finds the key for an entry at the moment it is needed, so a
+// variable exported after startup is picked up on the next call.
+func (e Entry) resolveKey() string {
+	switch {
+	case e.Key == "":
+		return ""
+	case looksLikeEnvName(e.Key):
+		return os.Getenv(e.Key)
+	default:
+		return e.Key
+	}
+}
+
+// looksLikeEnvName reports whether a value is a variable's name rather than a
+// key itself.
+func looksLikeEnvName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // compile-time: the registry is a provider, which is the whole trick.
