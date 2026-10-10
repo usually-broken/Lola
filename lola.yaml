@@ -19,6 +19,19 @@ plugins:
   - tui
   - web
 
+# Where model calls go. The first entry is the one the harness starts on, so
+# this list is also where it begins. Each entry is name=url.
+#
+# A key, if the endpoint needs one, is read at the moment a call is made, from
+# an environment variable named after the provider: OPENROUTER_API_KEY for
+# "openrouter". Nothing secret goes in this file, and nothing secret is ever
+# listed or handed to a page.
+
+providers:
+  # Local Ollama. No key, no account, no meter.
+  - local=http://127.0.0.1:11434/v1
+  # - openrouter=https://openrouter.ai/api/v1
+
 # Where the agent's file tools may touch. Anything outside these roots is
 # refused. Leave it out and the default workspace (~/.lola/workspace) is used.
 #

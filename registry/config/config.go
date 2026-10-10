@@ -28,6 +28,10 @@ type Config struct {
 
 	// Guard is the guard policy, if the config supplies one.
 	Guard GuardSpec
+
+	// Providers is where model calls can go, as "name=url" items. The first is
+	// the one the harness starts on.
+	Providers []string
 }
 
 // GuardSpec is the guard policy a config can set. Each list, when non-empty,
@@ -104,6 +108,9 @@ func Parse(data []byte) (*Config, error) {
 		case strings.HasPrefix(trimmed, "guard:"):
 			section, sub = "guard", ""
 
+		case strings.HasPrefix(trimmed, "providers:"):
+			section, sub = "providers", ""
+
 		case strings.HasPrefix(trimmed, "protected:"),
 			strings.HasPrefix(trimmed, "gated:"),
 			strings.HasPrefix(trimmed, "dangerous:"):
@@ -126,6 +133,8 @@ func Parse(data []byte) (*Config, error) {
 				cfg.Plugins = append(cfg.Plugins, value)
 			case section == "workspace":
 				cfg.Workspace = append(cfg.Workspace, value)
+			case section == "providers":
+				cfg.Providers = append(cfg.Providers, value)
 			case sub == "protected":
 				cfg.Guard.Protected = append(cfg.Guard.Protected, value)
 			case sub == "gated":
