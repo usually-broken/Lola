@@ -13,15 +13,15 @@
    ------------------------------------------------------------------ */
 :root {
   --bg:          #ffffff;   /* the page */
-  --panel:       #f5f8fc;   /* transcript background */
-  --card:        #ffffff;   /* your own messages and the input */
-  --ink:         #0f172a;   /* main text */
-  --muted:       #64748b;   /* status bar, labels, asides */
-  --line:        #dbe4f0;   /* borders */
-  --accent:      #2563eb;   /* the blue: buttons, links, answers */
-  --accent-soft: #dbeafe;   /* light blue fills */
+  --panel:       #f4f5f7;   /* recessed surfaces, like the sidebar */
+  --card:        #ffffff;   /* raised things: the composer, your messages */
+  --ink:         #0b0d10;   /* near-black text */
+  --muted:       #6b7280;   /* grey captions and labels */
+  --line:        #e6e7ea;   /* borders */
+  --accent:      #16213e;   /* navy: the one colour that carries */
+  --accent-soft: #eef0f4;   /* the palest fill, for a selected row */
   --accent-ink:  #ffffff;   /* text on the accent */
-  --danger:      #b91c1c;   /* errors */
+  --danger:      #b42318;   /* errors */
 
   --radius:      10px;
   --gap:         14px;
@@ -46,46 +46,144 @@ body {
   line-height: 1.5;
 }
 
-header {
-  display: flex;
-  align-items: baseline;
-  gap: var(--gap);
-  flex-wrap: wrap;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
-}
-
-header h1 {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: 15px;
-  letter-spacing: 0.22em;
-  color: var(--accent);
-}
-
-#status {
-  margin-left: auto;
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--muted);
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-#status b { font-weight: 600; color: var(--ink); }
-
-/* The only other thing in the header: pushed to the far right, where a
-   settings control belongs, instead of butted up against the wordmark. */
-#settingsBtn { margin-left: auto; }
+/* ---- the frame ----------------------------------------------------------
+   Named places: a sidebar, the conversation, and a details column. The
+   sidebar and details are fixed widths; the conversation takes what is left.
+   Nothing here knows what goes in them.
+   ------------------------------------------------------------------------ */
 
 .shell {
-  flex: 1;
   display: flex;
+  height: 100%;
   min-height: 0;
 }
+
+.conversation {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#details {
+  flex: 0 0 360px;
+  width: 360px;
+  min-width: 300px;
+  max-width: 520px;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+  overflow-y: auto;
+  padding: 14px;
+}
+
+#details[hidden] { display: none; }
+
+.pane-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+.pane-row { padding: 4px 0; }
+
+.pane-label {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.pane-value { font-family: var(--mono); font-size: 12.5px; }
+
+.brand {
+  padding: 2px 10px 16px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.side-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.side-foot button {
+  width: 100%;
+  padding: 9px 10px;
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.side-foot button:hover { background: var(--panel); color: var(--ink); }
+
+/* Folding the sidebar: it narrows to a rail rather than vanishing, so the
+   things you reach for stay reachable. Labels go, icons stay. */
+.side-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 16px 10px;
+}
+
+.side-top .brand { padding: 0; }
+
+#collapseBtn {
+  padding: 4px 9px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#collapseBtn:hover {
+  background: var(--card);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.new .icon, .side-foot .icon { display: none; }
+
+.shell.collapsed #side {
+  flex: 0 0 56px;
+  width: 56px;
+  min-width: 56px;
+  max-width: 56px;
+  padding: 12px 8px;
+  align-items: center;
+}
+
+.shell.collapsed .side-top {
+  padding: 0 0 14px;
+  justify-content: center;
+}
+
+.shell.collapsed .side-top .brand,
+.shell.collapsed #side h2,
+.shell.collapsed #sessions,
+.shell.collapsed .label { display: none; }
+
+.shell.collapsed .new,
+.shell.collapsed .side-foot button {
+  width: 38px;
+  padding: 8px 0;
+  text-align: center;
+}
+
+.shell.collapsed .new .icon,
+.shell.collapsed .side-foot .icon { display: inline; }
 
 #side {
   /* dsh's real numbers, read out of its layout source: 280 default, clamped
@@ -94,17 +192,21 @@ header h1 {
   width: 280px;
   min-width: 264px;
   max-width: 420px;
+  display: flex;
+  flex-direction: column;
   border-right: 1px solid var(--line);
-  background: var(--bg);
-  overflow-y: auto;
+  /* The sidebar is the recessed surface and the page is the raised one, the
+     way dsh has it. The other way round reads as a terminal. */
+  background: var(--panel);
+  overflow: hidden;
   padding: 14px;
 }
 
 #side h2 {
-  margin: 0 0 8px;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -129,30 +231,55 @@ header h1 {
 
 .list { display: flex; flex-direction: column; gap: 4px; }
 
+/* The list scrolls on its own, so everything above and below it stays put. */
+#sessions { flex: 1; min-height: 0; overflow-y: auto; }
+
+/* A session row: the button that opens it, and its delete beside it. */
+.session { display: flex; align-items: center; gap: 2px; }
+
+#sessions .session-open { flex: 1; min-width: 0; width: auto; }
+
+/* The × must not inherit the full-width rule the session buttons get, or it
+   claims the whole row and crushes the title beside it. */
+#sessions .session-del {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+#sessions .session-del:hover { color: var(--danger); }
+
 .list button {
   text-align: left;
   width: 100%;
-  padding: 7px 9px;
-  font-size: 13px;
+  padding: 8px 10px;
+  font-size: 13.5px;
   font-weight: 400;
   color: var(--ink);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 9px;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.list button:hover { background: var(--panel); border-color: var(--line); }
-.list button.active { background: var(--accent-soft); border-color: var(--accent); }
+.list button:hover { background: var(--panel); }
+.list button.active { background: var(--card); border-color: var(--line); }
 
+/* Sans, not mono: the metadata is a caption, not a readout. */
 .list button .meta {
   display: block;
-  font-family: var(--mono);
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
+  margin-top: 1px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -167,8 +294,8 @@ header h1 {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 22px 18px;
-  background: var(--panel);
+  padding: 28px 24px;
+  background: var(--bg);
 }
 
 .wrap {
@@ -227,21 +354,26 @@ header h1 {
   border-color: var(--accent);
   color: var(--accent-ink);
   align-self: flex-end;
-  max-width: 85%;
+  max-width: 78%;
 }
 
-.msg.lola { border-left: 3px solid var(--accent); }
+/* No accent bar down the side: it reads as a quotation, and an answer is not
+   a quote. Just a quiet card. */
+.msg.lola {
+  border-color: var(--line);
+  box-shadow: none;
+}
 
+/* A tool call, as a soft chip rather than a line of monospace. */
 .step {
-  font-family: var(--mono);
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
-  background: var(--card);
-  border: 1px dashed var(--line);
-  border-radius: 8px;
-  padding: 7px 11px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
   align-self: flex-start;
-  max-width: 90%;
+  max-width: 88%;
   word-wrap: break-word;
 }
 
@@ -263,20 +395,24 @@ header h1 {
 
 /* The empty state. Centred in the space it has, so the pane reads as waiting
    rather than as a gap with a line of text stuck near the top. */
+#transcript { display: flex; flex-direction: column; }
+
+.wrap { flex: 1; }
+
 .hero {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 58vh;
+  gap: 10px;
   text-align: center;
 }
 
 .hero .hi {
-  font-size: 25px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .hero p {
@@ -286,35 +422,182 @@ header h1 {
 }
 
 footer {
-  border-top: 1px solid var(--line);
-  background: var(--bg);
-  padding: 12px 18px;
+  padding: 10px 24px 18px;
 }
 
-form {
+/* The column, so the transcript scrolls while the composer stays put. */
+main.conversation { display: flex; flex-direction: column; min-height: 0; }
+
+#transcript { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+/* The bar at the bottom, and the two things in it. Centred by alignment
+   rather than by margin, so the picker row and the card share an axis. */
+footer {
+  padding: 10px 24px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.above, #composer { width: 100%; max-width: 760px; }
+
+/* Signs, not only words: the sidebar's actions carry an icon. */
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+/* With nothing said, the composer sits in the middle of the window the way a
+   fresh session should, instead of being pinned to the bottom of an empty
+   page. Once there is something to read it drops back down. */
+main.conversation.is-empty #transcript { flex: 0 0 auto; }
+
+main.conversation.is-empty footer { flex: 1; justify-content: center; }
+
+main.conversation.is-empty .hero { flex: 0 0 auto; margin-bottom: 10px; }
+
+/* The row above the card: where the agent may write, and who has to approve
+   it. Both are chips, which is how dsh arranges them. */
+.above {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.chip:hover { color: var(--ink); background: var(--panel); border-color: var(--line); }
+
+.chip .ic { display: inline-flex; }
+.chip .cv { display: inline-flex; opacity: 0.6; }
+
+.chip select {
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: inherit;
+  background: none;
+  border: none;
+  outline: none;
+  cursor: pointer;
+  max-width: 320px;
+  appearance: none;
+}
+
+.chip select:disabled { cursor: default; }
+
+#modeChip.mode-ask { color: #8a5b00; }
+#modeChip.mode-open { color: #a3341f; }
+
+/* Folded, the sidebar becomes a rail of signs rather than a column of words. */
+.shell.collapsed #side { width: 64px; padding: 10px 8px; }
+.shell.collapsed #side .brand,
+.shell.collapsed #side h2,
+.shell.collapsed #side .list,
+.shell.collapsed #side .label { display: none; }
+.shell.collapsed .side-top { justify-content: center; }
+.shell.collapsed #newBtn,
+.shell.collapsed #settingsBtn { justify-content: center; padding-left: 0; padding-right: 0; }
+
+/* A table in an answer is a table, not a row of pipes. */
+.msg table { border-collapse: collapse; margin: 9px 0; font-size: 13.5px; }
+.msg th, .msg td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; }
+.msg th { background: var(--panel); font-weight: 600; }
+.msg.you th, .msg.you td { border-color: rgba(255, 255, 255, 0.28); }
+.msg.you th { background: rgba(255, 255, 255, 0.12); }
+
+/* The composer is a card, the way dsh's is: the input and the send button
+   live inside one raised surface rather than sitting in a bar welded to the
+   bottom of the window. */
+#composer {
   max-width: 760px;
   margin: 0 auto;
   display: flex;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-textarea {
-  flex: 1;
-  resize: none;
-  min-height: 46px;
-  max-height: 180px;
-  padding: 12px 14px;
-  font-family: var(--sans);
-  font-size: 15px;
-  color: var(--ink);
+  flex-direction: column;
+  gap: 6px;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
+  padding: 10px 10px 8px 14px;
+}
+
+#composer:focus-within { border-color: var(--accent); }
+
+/* The row along the bottom of the card, where dsh keeps its controls: the
+   model is switchable here rather than only behind a settings screen. */
+#composer .tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#composer .tools .grow { flex: 1; }
+
+#modelPick {
+  font-size: 12.5px;
+  color: var(--muted);
+  background: none;
+  border: none;
+  padding: 5px 6px;
+  cursor: pointer;
+  max-width: 260px;
+}
+
+#modelPick:hover { color: var(--ink); }
+
+#input {
+  flex: 1;
+  resize: none;
+  min-height: 34px;
+  max-height: 200px;
+  padding: 4px 0;
+  font-family: var(--sans);
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--ink);
+  background: none;
+  border: none;
   outline: none;
 }
 
-textarea:focus { border-color: var(--accent); }
+#input::placeholder { color: var(--muted); }
+
+/* A round arrow, the way dsh's is: it is a go button, not a sentence. */
+#send {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+#send:disabled { opacity: 0.45; cursor: default; }
 
 button {
   padding: 12px 20px;
@@ -359,12 +642,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 .cmd {
-  font-family: var(--mono);
   font-size: 12.5px;
   color: var(--muted);
   white-space: pre-wrap;
   word-wrap: break-word;
-  padding: 2px 14px;
+  padding: 2px 0;
 }
 
 .overlay {
@@ -442,83 +724,340 @@ button:disabled { opacity: 0.5; cursor: default; }
   border-color: var(--line);
 }
 
-.dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-  margin-right: 6px;
+/* The settings panel: sections down the left, controls on the right, and the
+   buttons on their own line underneath. Without the wrap the button row
+   stretches to the height of the panel and comes out as two tall slabs. */
+.sheet.wide {
+  max-width: 860px;
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0;
+  overflow: hidden;
 }
 
-.dot.on { background: var(--accent); }
+.sheet.wide .row {
+  flex: 0 0 100%;
+  align-items: center;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.sheet .nav {
+  flex: 0 0 186px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  padding: 16px 10px;
+}
+
+.sheet .nav button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  margin-bottom: 2px;
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.sheet .nav button:hover { background: var(--bg); }
+
+.sheet .nav button.active {
+  background: var(--card);
+  border-color: var(--line);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.sheet .pane {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 22px;
+  max-height: 72vh;
+  overflow-y: auto;
+}
+
+/* One setting per row: what it is on the left, the control on the right.
+   Stacking a label above a box is what a form does; a product puts them
+   side by side and gets out of the way. */
+.sheet .field {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  column-gap: 22px;
+  align-items: start;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+}
+
+.sheet .field > .label {
+  grid-column: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.sheet .field > .why {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 3px 0 0;
+}
+
+.sheet .field > *:not(.label):not(.why) { grid-column: 2; }
+
+.sheet select,
+.sheet .field input[type=text] {
+  width: 100%;
+  max-width: 420px;
+  padding: 8px 10px;
+  font-family: var(--sans);
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+}
+
+.sheet select:focus,
+.sheet .field input[type=text]:focus { border-color: var(--accent); }
+
+/* Lists you add to and remove from, rather than a box of text to edit. */
+.rows {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  max-width: 420px;
+}
+
+.rows .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rows .row:last-child { border-bottom: none; }
+.rows .row.empty { color: var(--muted); font-family: var(--sans); font-size: 13px; }
+
+.rows .row .x {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 2px;
+}
+
+.rows .row .x:hover { color: var(--danger); }
+
+.addrow { display: flex; gap: 8px; margin-top: 8px; max-width: 420px; }
+
+.addrow input {
+  flex: 1;
+  padding: 7px 10px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  outline: none;
+}
+
+.addrow input:focus { border-color: var(--accent); }
+
+.addrow button {
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.switchrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+
+.switch {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--line);
+  position: relative;
+  cursor: pointer;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: left 0.12s;
+}
+
+.switch.on { background: var(--accent); border-color: var(--accent); }
+.switch.on::after { left: 20px; }
+
+.note-line { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
 </style>
 </head>
 <body>
 
-<header>
-  <h1>LOLA</h1>
-  <button id="settingsBtn" type="button">Settings</button>
-</header>
-
 <div class="shell">
   <aside id="side">
-    <button id="newBtn" type="button" class="new">+&nbsp; New session</button>
+    <div class="side-top">
+      <div class="brand">LOLA</div>
+      <button id="collapseBtn" type="button" title="Fold the sidebar away">‹</button>
+    </div>
+    <button id="newBtn" type="button" class="new"><span class="icon">+</span><span class="label">New session</span></button>
     <h2>Sessions</h2>
     <div id="sessions" class="list"><div class="empty">none yet</div></div>
+    <div class="side-foot">
+      <button id="settingsBtn" type="button"><span class="icon">&#9881;</span><span class="label">Settings</span></button>
+    </div>
   </aside>
 
-  <main id="transcript">
-    <div class="wrap" id="lines">
-      <div class="hero" id="empty">
-        <div class="hi">What are we building?</div>
-        <p>Ask for a task, or just talk.</p>
+  <main class="conversation is-empty">
+    <div id="transcript">
+      <div class="wrap" id="lines">
+        <div class="hero" id="empty">
+          <div class="hi">What are we building?</div>
+          <p>Ask for a task, or just talk.</p>
+        </div>
       </div>
     </div>
+
+    <footer>
+      <div class="above">
+        <label class="chip" for="wsPick" title="Where the agent may write">
+          <span class="ic"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.6 4.4h4.1l1.2 1.7h7.5v6.5H1.6z"/></svg></span>
+          <select id="wsPick"></select>
+          <span class="cv"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span>
+        </label>
+      </div>
+
+      <form id="composer">
+        <textarea id="input" rows="1" placeholder="Fire away…" autofocus></textarea>
+        <div class="tools">
+          <button type="button" id="modeChip" class="chip" title="What has to be approved before it runs">
+            <span class="ic"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.7 13 3.5v4.2c0 3-2.1 5.3-5 6.6-2.9-1.3-5-3.6-5-6.6V3.5z"/></svg></span>
+            <span id="modeText">workspace</span>
+            <span class="cv"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span>
+          </button>
+          <span class="grow"></span>
+          <select id="modelPick" title="Model"></select>
+          <button id="send" type="submit" title="Send">&#8593;</button>
+        </div>
+      </form>
+    </footer>
   </main>
+
+  <aside id="details" hidden>
+    <div class="details-body"></div>
+  </aside>
 </div>
 
-<footer>
-  <form id="composer">
-    <textarea id="input" rows="1" placeholder="Ask Lola to do something… or /help for commands" autofocus></textarea>
-    <button id="send" type="submit">Send</button>
-  </form>
-</footer>
-
 <div id="settings" class="overlay" hidden>
-  <div class="sheet">
-    <h2>Settings</h2>
+  <div class="sheet wide">
+    <div class="nav">
+      <button type="button" data-pane="general" class="active">General</button>
+      <button type="button" data-pane="permissions">Permissions</button>
+      <button type="button" data-pane="plugins">Plugins</button>
+    </div>
 
-    <label>Model
-      <input id="setModel" type="text" spellcheck="false">
-    </label>
+    <div class="pane">
+      <div id="pane-general">
+        <h2>General</h2>
 
-    <label>Workspace — one directory per line
-      <textarea id="setWorkspace" rows="3" spellcheck="false"></textarea>
-    </label>
+        <div class="field">
+          <div class="label">Model</div>
+          <div class="why">Which model tasks run against.</div>
+          <select id="setModel"></select>
+        </div>
 
-    <label>Source — so editing your own code needs approval
-      <input id="setSource" type="text" spellcheck="false">
-    </label>
+        <div class="field">
+          <div class="label">Workspace</div>
+          <div class="why">Directories the file tools may touch. Anything outside them is refused.</div>
+          <div class="rows" id="wsRows"></div>
+          <div class="addrow">
+            <input id="wsAdd" type="text" placeholder="~/somewhere" spellcheck="false">
+            <button id="wsAddBtn" type="button">Add</button>
+          </div>
+        </div>
 
-    <label>Never touched, whatever the answer
-      <textarea id="setProtected" rows="3" spellcheck="false"></textarea>
-    </label>
+        <div class="field">
+          <div class="label">Source</div>
+          <div class="why">Where your own code lives, so editing it needs approval.</div>
+          <input id="setSource" type="text" spellcheck="false" placeholder="not set">
+        </div>
+      </div>
 
-    <label>Needs approval before a write
-      <textarea id="setGated" rows="3" spellcheck="false"></textarea>
-    </label>
+      <div id="pane-permissions" hidden>
+        <h2>Permissions</h2>
+        <div class="why">What the agent may do without asking. Checked in code before any tool call runs.</div>
 
-    <label>Needs approval before it runs
-      <textarea id="setDangerous" rows="4" spellcheck="false"></textarea>
-    </label>
+        <div class="field">
+          <div class="label">Never touched</div>
+          <div class="why">Refused outright, whatever the answer.</div>
+          <div class="rows" id="protectedRows"></div>
+          <div class="addrow">
+            <input id="protectedAdd" type="text" placeholder="~/path" spellcheck="false">
+            <button id="protectedAddBtn" type="button">Add</button>
+          </div>
+        </div>
 
-    <div class="info" id="settingsInfo"></div>
+        <div class="field">
+          <div class="label">Asks before writing</div>
+          <div class="why">A question appears and waits for a yes or no.</div>
+          <div class="rows" id="gatedRows"></div>
+          <div class="addrow">
+            <input id="gatedAdd" type="text" placeholder="~/path" spellcheck="false">
+            <button id="gatedAddBtn" type="button">Add</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="label">Asks before running</div>
+          <div class="why">Shell commands that need a yes first.</div>
+          <div class="rows" id="dangerousRows"></div>
+          <div class="addrow">
+            <input id="dangerousAdd" type="text" placeholder="rm" spellcheck="false">
+            <button id="dangerousAddBtn" type="button">Add</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pane-plugins" hidden>
+        <h2>Plugins</h2>
+        <div class="why">Everything the harness is made of. Switching one off takes it out of the running harness — the config file is untouched, so this changes now, not next time.</div>
+        <div id="pluginRows"></div>
+      </div>
+    </div>
 
     <div class="row">
-      <button id="setSave" type="button">Save</button>
+      <button id="setSave" type="button">Save changes</button>
       <button id="setClose" class="no" type="button">Close</button>
     </div>
+    <div class="note-line" id="saveNote"></div>
   </div>
 </div>
 
@@ -567,8 +1106,22 @@ function markdown(text) {
     body = body.replace(/`([^`]+)`/g, '<code>$1</code>');
     body = body.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
+    const cells = (line) => line.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+    const isRule = (line) => /^\|[\s:|-]+\|$/.test(line);
+
     out += body.split(/\n{2,}/).map((block) => {
       if (!block.trim()) return '';
+
+      // A table: a header row of pipes, a rule row under it, then the body.
+      const rows = block.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+      if (rows.length >= 2 && rows[0].startsWith('|') && isRule(rows[1])) {
+        const head = cells(rows[0]);
+        const rest = rows.slice(2).map(cells);
+        let t = '<table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>';
+        t += rest.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('');
+        return t + '</tbody></table>';
+      }
+
       if (/^\s*[-*]\s+/m.test(block)) {
         const items = block.split('\n').filter((l) => l.trim())
           .map((l) => '<li>' + l.replace(/^\s*[-*]\s+/, '') + '</li>').join('');
@@ -640,7 +1193,7 @@ function emptyState() {
 function setBusy(state) {
   busy = state;
   sendBtn.disabled = state;
-  sendBtn.textContent = state ? 'Working…' : 'Send';
+  sendBtn.textContent = state ? '…' : '↑';
 }
 
 // The live stream.
@@ -658,6 +1211,7 @@ stream.onmessage = (e) => {
     case 'busy':     setBusy(ev.busy); break;
     case 'command':  add('cmd', ev.text); break;
     case 'state':    loadState(); break;
+    case 'plugins':  loadPanes(); break;
     case 'sessions': loadSessions(); break;
     case 'history':  loadHistory(); break;
     case 'cleared':  input.value = ''; input.style.height = 'auto'; loadHistory(); break;
@@ -681,15 +1235,36 @@ async function loadSessions() {
       return;
     }
     for (const s of rows) {
+      const row = document.createElement('div');
+      row.className = 'session';
+
       const b = document.createElement('button');
       b.type = 'button';
+      b.className = 'session-open';
       b.textContent = s.title || s.id;
+
       const meta = document.createElement('span');
       meta.className = 'meta';
       meta.textContent = ago(s.updated) + ' · ' + s.count + ' messages';
       b.appendChild(meta);
       b.addEventListener('click', () => resumeSession(s.id));
-      sessionsBox.appendChild(b);
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'session-del';
+      del.title = 'Delete this session';
+      del.textContent = '×';
+      del.addEventListener('click', () => {
+        fetch('/api/command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ line: '/delete ' + s.id }),
+        });
+      });
+
+      row.appendChild(b);
+      row.appendChild(del);
+      sessionsBox.appendChild(row);
     }
   } catch { /* leave the list as it was */ }
 }
@@ -780,32 +1355,178 @@ function askApproval(id, prompt) {
 // --- settings --------------------------------------------------------------
 
 const sheet = document.getElementById('settings');
-const setModel = document.getElementById('setModel');
-const setWorkspace = document.getElementById('setWorkspace');
-const setSource = document.getElementById('setSource');
-const setProtected = document.getElementById('setProtected');
-const setGated = document.getElementById('setGated');
-const setDangerous = document.getElementById('setDangerous');
-const settingsInfo = document.getElementById('settingsInfo');
+const saveNote = document.getElementById('saveNote');
 
-const linesToList = (text) => text.split('\n').map((x) => x.trim()).filter(Boolean);
+let workspaceDraft = [];
+let guardDraft = { protected: [], gated: [], dangerous: [] };
+let modelList = [];
 
-async function openSettings() {
+// The models the provider offers, so one is chosen from a list rather than
+// typed from memory.
+async function loadModelList() {
   try {
-    const s = await (await fetch('/api/settings')).json();
-    setModel.value = s.model || '';
-    setWorkspace.value = (s.workspace || []).join('\n');
-    setSource.value = s.source || '';
-    setProtected.value = (s.protected || []).join('\n');
-    setGated.value = (s.gated || []).join('\n');
-    setDangerous.value = (s.dangerous || []).join('\n');
-    settingsInfo.textContent =
-      'mounted: ' + (s.mounted || []).join(', ') +
-      '\navailable: ' + (s.available || []).join(', ') +
-      '\nconfig: ' + (s.configPath || '') +
-      '\nsessions: ' + (s.sessionsDir || '');
-    sheet.hidden = false;
-  } catch { /* leave it closed and say nothing */ }
+    modelList = await (await fetch('/api/models')).json();
+  } catch {
+    modelList = [];
+  }
+}
+
+function fillModels(current) {
+  const sel = document.getElementById('setModel');
+  sel.innerHTML = '';
+  const list = modelList.length ? modelList : (current ? [current] : []);
+  for (const m of list) {
+    const o = document.createElement('option');
+    o.value = m;
+    o.textContent = m;
+    sel.appendChild(o);
+  }
+  if (current) sel.value = current;
+}
+
+// A list of removable rows, rather than a box of text to edit by hand.
+function drawRows(id, items, onRemove) {
+  const box = document.getElementById(id);
+  box.innerHTML = '';
+  if (!items.length) {
+    const r = document.createElement('div');
+    r.className = 'row empty';
+    r.textContent = 'nothing set';
+    box.appendChild(r);
+    return;
+  }
+  items.forEach((item, i) => {
+    const r = document.createElement('div');
+    r.className = 'row';
+
+    const t = document.createElement('span');
+    t.textContent = item;
+
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.textContent = '×';
+    x.title = 'Remove';
+    x.addEventListener('click', () => onRemove(i));
+
+    r.appendChild(t);
+    r.appendChild(x);
+    box.appendChild(r);
+  });
+}
+
+function redrawRows() {
+  drawRows('wsRows', workspaceDraft, (i) => { workspaceDraft.splice(i, 1); redrawRows(); });
+  drawRows('protectedRows', guardDraft.protected, (i) => { guardDraft.protected.splice(i, 1); redrawRows(); });
+  drawRows('gatedRows', guardDraft.gated, (i) => { guardDraft.gated.splice(i, 1); redrawRows(); });
+  drawRows('dangerousRows', guardDraft.dangerous, (i) => { guardDraft.dangerous.splice(i, 1); redrawRows(); });
+}
+
+function adder(inputId, btnId, apply) {
+  const go = () => {
+    const el = document.getElementById(inputId);
+    const v = el.value.trim();
+    if (!v) return;
+    apply(v);
+    el.value = '';
+    redrawRows();
+  };
+  document.getElementById(btnId).addEventListener('click', go);
+  document.getElementById(inputId).addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); go(); }
+  });
+}
+
+adder('wsAdd', 'wsAddBtn', (v) => workspaceDraft.push(v));
+adder('protectedAdd', 'protectedAddBtn', (v) => guardDraft.protected.push(v));
+adder('gatedAdd', 'gatedAddBtn', (v) => guardDraft.gated.push(v));
+adder('dangerousAdd', 'dangerousAddBtn', (v) => guardDraft.dangerous.push(v));
+
+function selectPane(which) {
+  for (const b of sheet.querySelectorAll('.nav button')) {
+    b.classList.toggle('active', b.dataset.pane === which);
+  }
+  for (const id of ['general', 'permissions', 'plugins']) {
+    document.getElementById('pane-' + id).hidden = id !== which;
+  }
+  if (which === 'plugins') drawPlugins();
+}
+
+// Every plugin the harness knows about, with a switch. Switching one acts on
+// the running harness; the config file is untouched, so it comes back on the
+// next start.
+async function drawPlugins() {
+  let data;
+  try {
+    data = await (await fetch('/api/plugins')).json();
+  } catch {
+    data = { mounted: [], available: [] };
+  }
+
+  const mounted = data.mounted || [];
+  const all = Array.from(new Set(mounted.concat(data.available || []))).sort();
+
+  const box = document.getElementById('pluginRows');
+  box.innerHTML = '';
+
+  for (const name of all) {
+    const on = mounted.includes(name);
+
+    const row = document.createElement('div');
+    row.className = 'switchrow';
+
+    const sw = document.createElement('button');
+    sw.type = 'button';
+    sw.className = 'switch' + (on ? ' on' : '');
+    sw.title = on ? 'mounted — click to take it out' : 'not mounted — click to add it';
+
+    const label = document.createElement('span');
+    label.textContent = name;
+    label.style.fontFamily = 'var(--mono)';
+    label.style.fontSize = '12.5px';
+
+    sw.addEventListener('click', async () => {
+      sw.disabled = true;
+      const res = await fetch('/api/plugins/set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, on: !on }),
+      });
+      saveNote.textContent = res.ok
+        ? name + (on ? ' taken out' : ' added')
+        : await res.text();
+      drawPlugins();
+    });
+
+    row.appendChild(sw);
+    row.appendChild(label);
+    box.appendChild(row);
+  }
+}
+
+async function openSettings(which) {
+  let s;
+  try {
+    s = await (await fetch('/api/settings')).json();
+  } catch {
+    return;
+  }
+
+  await loadModelList();
+  fillModels(s.model);
+  document.getElementById('setSource').value = s.source || '';
+
+  workspaceDraft = (s.workspace || []).slice();
+  guardDraft = {
+    protected: (s.protected || []).slice(),
+    gated: (s.gated || []).slice(),
+    dangerous: (s.dangerous || []).slice(),
+  };
+  redrawRows();
+
+  saveNote.textContent = '';
+  sheet.hidden = false;
+  selectPane(which || 'general');
 }
 
 async function saveSettings() {
@@ -813,21 +1534,17 @@ async function saveSettings() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: setModel.value.trim(),
-      workspace: linesToList(setWorkspace.value),
-      source: setSource.value.trim(),
-      protected: linesToList(setProtected.value),
-      gated: linesToList(setGated.value),
-      dangerous: linesToList(setDangerous.value),
+      model: document.getElementById('setModel').value.trim(),
+      workspace: workspaceDraft,
+      source: document.getElementById('setSource').value.trim(),
+      protected: guardDraft.protected,
+      gated: guardDraft.gated,
+      dangerous: guardDraft.dangerous,
     }),
   });
 
-  if (res.ok) {
-    sheet.hidden = true;
-    loadState();
-  } else {
-    settingsInfo.textContent = await res.text();
-  }
+  saveNote.textContent = res.ok ? 'Saved.' : await res.text();
+  if (res.ok) loadState();
 }
 
 document.getElementById('newBtn').addEventListener('click', async () => {
@@ -838,9 +1555,201 @@ document.getElementById('newBtn').addEventListener('click', async () => {
     body: JSON.stringify({ line: '/new' }),
   });
 });
-document.getElementById('settingsBtn').addEventListener('click', openSettings);
+document.getElementById('settingsBtn').addEventListener('click', () => openSettings('general'));
 document.getElementById('setSave').addEventListener('click', saveSettings);
 document.getElementById('setClose').addEventListener('click', () => { sheet.hidden = true; });
+
+for (const b of sheet.querySelectorAll('.nav button')) {
+  b.addEventListener('click', () => selectPane(b.dataset.pane));
+}
+
+// Folding the sidebar. It narrows to a rail rather than disappearing, so the
+// things you reach for stay where they were.
+const frame = document.querySelector('.shell');
+const collapseBtn = document.getElementById('collapseBtn');
+
+function setCollapsed(on) {
+  frame.classList.toggle('collapsed', on);
+  collapseBtn.textContent = on ? '›' : '‹';
+  collapseBtn.title = on ? 'Show the sidebar' : 'Fold the sidebar away';
+}
+
+collapseBtn.addEventListener('click', () => {
+  setCollapsed(!frame.classList.contains('collapsed'));
+});
+
+// The model, switchable from the composer so it is where you already are
+// rather than behind a settings screen.
+async function loadModelPicker() {
+  const sel = document.getElementById('modelPick');
+  if (!sel) return;
+
+  let list = [];
+  try {
+    list = await (await fetch('/api/models')).json();
+  } catch {
+    list = [];
+  }
+
+  let current = '';
+  try {
+    current = (await (await fetch('/api/state')).json()).model || '';
+  } catch {
+    current = '';
+  }
+
+  sel.innerHTML = '';
+  const options = list.length ? list : (current ? [current] : []);
+  for (const m of options) {
+    const o = document.createElement('option');
+    o.value = m;
+    o.textContent = m;
+    sel.appendChild(o);
+  }
+  if (current) sel.value = current;
+
+  sel.addEventListener('change', async () => {
+    await fetch('/api/settings/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: sel.value }),
+    });
+    loadState();
+  });
+}
+
+// Whether the pane is empty is decided from the transcript itself rather than
+// from every place that might add a message or clear one.
+function syncEmpty() {
+  const main = document.querySelector('main.conversation');
+  const lines = document.getElementById('lines');
+  if (!main || !lines) return;
+
+  const said = lines.querySelector('.msg, .step, .cmd, .err');
+  main.classList.toggle('is-empty', !said);
+
+  const hero = document.getElementById('empty');
+  if (!said && !hero) lines.appendChild(emptyState());
+  if (said && hero) hero.remove();
+}
+
+new MutationObserver(syncEmpty).observe(document.getElementById('lines'), {
+  childList: true,
+  subtree: true,
+});
+syncEmpty();
+
+// Directory and permissions, in the composer rather than behind a settings
+// screen: where the agent may write, and who has to approve it first.
+const MODES = ['workspace', 'ask', 'open'];
+const MODE_NOTE = {
+  workspace: 'Writes allowed inside the workspace',
+  ask: 'Every write and command is approved first',
+  open: 'No permission checks at all',
+};
+
+async function loadComposer() {
+  const ws = document.getElementById('wsPick');
+  const chip = document.getElementById('modeChip');
+  if (!ws || !chip) return;
+
+  let s = {};
+  try {
+    s = await (await fetch('/api/settings')).json();
+  } catch {
+    s = {};
+  }
+
+  const dirs = s.workspace || s.Workspace || [];
+  ws.innerHTML = '';
+  for (const d of (dirs.length ? dirs : ['(none set)'])) {
+    const o = document.createElement('option');
+    o.value = d;
+    o.textContent = d;
+    ws.appendChild(o);
+  }
+  ws.disabled = dirs.length === 0;
+
+  ws.onchange = async () => {
+    await fetch('/api/settings/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspace: [ws.value] }),
+    });
+    loadState();
+  };
+
+  let mode = s.mode || s.Mode || 'workspace';
+  if (!MODES.includes(mode)) mode = 'workspace';
+  chip.dataset.mode = mode;
+  document.getElementById('modeText').textContent = mode;
+  chip.title = MODE_NOTE[mode];
+  chip.className = 'chip mode-' + mode;
+
+  chip.onclick = async () => {
+    const next = MODES[(MODES.indexOf(chip.dataset.mode) + 1) % MODES.length];
+    await fetch('/api/settings/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: next }),
+    });
+    loadComposer();
+  };
+}
+
+// A change saved in the settings screen should show in the composer too.
+document.getElementById('setSave').addEventListener('click', () => setTimeout(loadComposer, 300));
+
+// The panels plugins have offered. The frame does not know in advance what
+// will arrive: it asks what has been contributed, and puts each one in the
+// place it asked to go. With nothing offered, the place stays closed.
+async function loadPanes() {
+  let list;
+  try {
+    list = await (await fetch('/api/panes')).json();
+  } catch {
+    return;
+  }
+
+  const details = document.getElementById('details');
+  const body = document.querySelector('#details .details-body');
+  const here = (list || []).filter((p) => p.slot === 'details');
+
+  body.innerHTML = '';
+
+  if (!here.length) {
+    details.hidden = true;
+    return;
+  }
+
+  for (const pane of here) {
+    if (pane.title) {
+      const t = document.createElement('div');
+      t.className = 'pane-title';
+      t.textContent = pane.title;
+      body.appendChild(t);
+    }
+
+    for (const row of (pane.rows || [])) {
+      const r = document.createElement('div');
+      r.className = 'pane-row';
+
+      const l = document.createElement('span');
+      l.className = 'pane-label';
+      l.textContent = row.label;
+
+      const v = document.createElement('span');
+      v.className = 'pane-value';
+      v.textContent = row.value;
+
+      r.appendChild(l);
+      r.appendChild(v);
+      body.appendChild(r);
+    }
+  }
+
+  details.hidden = false;
+}
 
 // The status bar.
 async function loadState() {
@@ -851,6 +1760,9 @@ async function loadState() {
 }
 loadState();
 loadSessions();
+loadPanes();
+loadModelPicker();
+loadComposer();
 
 // Sending.
 form.addEventListener('submit', async (e) => {

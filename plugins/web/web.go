@@ -40,7 +40,7 @@ const DefaultAddr = "127.0.0.1:8765"
 
 func init() {
 	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, ui: &ui{}}, nil
+		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, ui: &ui{}}, nil
 	})
 }
 
@@ -49,6 +49,7 @@ type Plugin struct {
 	addr     string
 	commands *commands.Registry
 	tree     plugin.Plugins
+	panes    plugin.Panes
 	ui       *ui
 }
 
@@ -65,10 +66,11 @@ func (p *Plugin) Frontend() frontend.Frontend {
 	return u
 }
 
-// Approver returns the consent seam, so a gated tool call stops and asks in the
-// browser rather than being refused outright. Without this the guard keeps its
-// refuse-all default and every gated call simply fails.
-func (p *Plugin) Approver() guard.Approver { return p.theUI() }
+// Approver returns the consent seam. It lives on the frontend rather than on
+// the plugin wrapper, because the frontend is the object the harness actually
+// holds and checks. Hung off the plugin it was never reached, so the guard kept
+// its refuse-all default and every gated call failed instead of asking.
+func (u *ui) Approver() guard.Approver { return u }
 
 // SetAddr changes where the interface will listen. It must be called before
 // the frontend is run.
@@ -86,6 +88,9 @@ func (p *Plugin) theUI() *ui {
 	if p.ui.tree == nil {
 		p.ui.tree = p.tree
 	}
+	if p.ui.panes == nil {
+		p.ui.panes = p.panes
+	}
 	return p.ui
 }
 
@@ -96,6 +101,7 @@ type ui struct {
 	store    *session.Store
 	commands *commands.Registry
 	tree     plugin.Plugins
+	panes    plugin.Panes
 
 	mu      sync.Mutex
 	clients map[chan event]struct{}
@@ -132,10 +138,12 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/sessions", u.sessions)
 	mux.HandleFunc("/api/command", u.command)
 	mux.HandleFunc("/api/plugins", u.pluginsGet)
+	mux.HandleFunc("/api/panes", u.panesGet)
 	mux.HandleFunc("/api/plugins/set", u.pluginsSet)
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
 	mux.HandleFunc("/api/commands", u.commandsList)
+	mux.HandleFunc("/api/models", u.models)
 	mux.HandleFunc("/api/settings", u.settingsGet)
 	mux.HandleFunc("/api/settings/set", u.settingsSet)
 
@@ -428,6 +436,7 @@ func (u *ui) settingsGet(w http.ResponseWriter, r *http.Request) {
 // alone, so a screen can send only what the person touched.
 type settingsPatch struct {
 	Model     *string   `json:"model"`
+	Mode      *string   `json:"mode"`
 	Workspace *[]string `json:"workspace"`
 	Source    *string   `json:"source"`
 	Protected *[]string `json:"protected"`
@@ -454,6 +463,13 @@ func (u *ui) settingsSet(w http.ResponseWriter, r *http.Request) {
 	if patch.Model != nil {
 		u.rt.Settings.SetModel(*patch.Model)
 		u.rt.Model = *patch.Model
+	}
+
+	if patch.Mode != nil {
+		if err := u.rt.Settings.SetMode(*patch.Mode); err != nil {
+			http.Error(w, "web: "+err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 
 	if patch.Workspace != nil {
@@ -484,6 +500,50 @@ func (u *ui) settingsSet(w http.ResponseWriter, r *http.Request) {
 	u.broadcast(event{Kind: "state"})
 	u.broadcast(event{Kind: "settings"})
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// modelLister is a provider that can say what models it offers. Optional: a
+// provider that cannot list them still works, and the screen falls back to
+// offering only the one in use.
+type modelLister interface {
+	Models(context.Context) ([]string, error)
+}
+
+// models reports what the provider offers, so a model can be chosen from a
+// control instead of remembered and typed.
+func (u *ui) models(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	lister, ok := u.rt.Provider.(modelLister)
+	if !ok {
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	list, err := lister.Models(ctx)
+	if err != nil {
+		// Not fatal: the screen shows the model in use and says so.
+		log.Printf("web: could not list models: %v", err)
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+
+	_ = json.NewEncoder(w).Encode(list)
+}
+
+// panesGet lists the panels plugins have offered, so the page can put them in
+// the places the frame provides. An empty list is normal: it means nothing has
+// offered one.
+func (u *ui) panesGet(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if u.panes == nil {
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+	_ = json.NewEncoder(w).Encode(u.panes.All())
 }
 
 // --- the plugin tree -------------------------------------------------------
@@ -893,8 +953,10 @@ func (u *ui) push(ch chan event, ev event) {
 	}
 }
 
-// ensure the interface really is a frontend and a plugin
+// ensure the interface really is a frontend and a plugin, and that the object
+// the harness runs is also the one that can ask a person.
 var (
-	_ core.Plugin       = (*Plugin)(nil)
-	_ frontend.Frontend = (*ui)(nil)
+	_ interface{ Approver() guard.Approver } = (*ui)(nil)
+	_ core.Plugin                            = (*Plugin)(nil)
+	_ frontend.Frontend                      = (*ui)(nil)
 )

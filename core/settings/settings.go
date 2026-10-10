@@ -17,6 +17,7 @@ import (
 // Snapshot is everything a settings screen needs in order to draw itself.
 type Snapshot struct {
 	Model       string   `json:"model"`
+	Mode        string   `json:"mode"`
 	Workspace   []string `json:"workspace"`
 	Source      string   `json:"source"`
 	Protected   []string `json:"protected"`
@@ -84,6 +85,7 @@ func (s *Settings) Snapshot() Snapshot {
 	}
 	if s.rules != nil {
 		out.Source = s.rules.SourceOf()
+		out.Mode = string(s.rules.ModeOf())
 		out.Protected, out.Gated, out.Dangerous = s.rules.Lists()
 	}
 	return out
@@ -121,4 +123,17 @@ func (s *Settings) SetGuard(protected, gated, dangerous []string) {
 		d = dangerous
 	}
 	s.rules.SetLists(p, g, d)
+}
+
+// SetMode changes how much consent the guard asks for. An unknown mode is
+// refused rather than guessed at.
+func (s *Settings) SetMode(mode string) error {
+	if s.rules == nil {
+		return nil
+	}
+	m, err := guard.ParseMode(mode)
+	if err != nil {
+		return err
+	}
+	return s.rules.SetMode(m)
 }

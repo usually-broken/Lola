@@ -163,15 +163,27 @@ The same harness in a web page:
 lola --web --model gpt-oss:20b-cloud
 ```
 
-Then open http://127.0.0.1:8765. It is the TUI's job done as a page — same agent,
-same tools, same sessions, same guard — and it talks over Server-Sent Events, so
-a run's steps appear as they happen rather than all at the end.
+Then open http://127.0.0.1:8765. Same agent, same tools, same sessions, same
+guard, and it talks over Server-Sent Events, so a run's steps appear as they
+happen rather than all at the end. It listens on loopback only, so it is for
+this machine and not the network.
 
-It listens on loopback only, so it is for this machine and not the network.
+The page is a frame with three places in it: a sidebar holding the brand, the
+sessions and Settings; the conversation in the middle with its own composer; and
+a details column on the right. The sidebar folds to a narrow rail. The details
+column stays closed unless there is something to put in it — a plugin can
+contribute a panel, and it appears in the place it asked for.
+
+Settings is a screen rather than a set of flags: the model is chosen from a
+list, the workspace and the guard's lists are edited as rows you add to and
+remove from, and every plugin is listed with a switch. Switching one takes it
+out of the running harness. The config file is not rewritten, so it is back on
+the next start unless you change the file too.
+
+The model is also switchable from the composer, where you already are.
 
 A line starting with `/` is a command, through the same registry the TUI uses —
-`/help`, `/model`, `/workspace`, `/source`. Those are the settings, changed
-live.
+`/help`, `/model`, `/workspace`, `/source`.
 
 When the guard needs approval, the question appears in the transcript with a yes
 and a no. Nothing answers and it refuses.
@@ -219,6 +231,11 @@ plugins:
 ```
 
 Add a line to mount a plugin. Delete a line to drop it. The config decides.
+
+A running harness can also be changed without touching the file: the browser
+interface's plugins screen mounts and unmounts a plugin while it runs. That
+affects the run in front of you only — the config is still what starts next
+time.
 
 ## The workspace
 
@@ -296,6 +313,7 @@ core/              the seams — llm, tools, agent, frontend, plugin registry �
 plugins/           one directory per plugin
 plugins/all/       blank-imports every plugin so it registers (the catalog)
 registry/config/   reads lola.yaml and builds the tree
+panes/             the panels plugins offer the interface
 .github/workflows/ CI on every push and pull request; releases on a tag
 main.go            boots the tree
 ```
@@ -319,8 +337,11 @@ main.go            boots the tree
 5. Add its name to `lola.yaml` so it mounts.
 
 A tool plugin also implements `Description()`, `Schema()`, and `Run()` so the
-model can call it. See `plugins/greet/` for the smallest complete plugin, and
-`plugins/readfile/` for a complete tool.
+model can call it. A plugin with something to show the interface can add a pane
+to `deps.Panes` during `Setup`, and a panel appears in the place it named.
+
+See `plugins/greet/` for the smallest complete plugin, and `plugins/readfile/`
+for a complete tool.
 
 ## Tests
 
@@ -339,6 +360,11 @@ conversation carries across tasks so the agent remembers what was said, sessions
 save to disk so a conversation can be resumed later, there is a full-screen
 terminal interface with its own session management, and the file tools are
 bounded to a workspace you set.
+
+There is also a browser interface: a frame with a sidebar, a conversation and a
+details column, a settings screen for the model, the workspace and the guard,
+and a plugins screen that mounts and unmounts while the harness runs. A plugin
+can contribute a panel to it.
 
 The guard's policy is edited in `lola.yaml` alongside the plugin list, and the
 interface's own commands are registered rather than hardcoded, so a plugin can
