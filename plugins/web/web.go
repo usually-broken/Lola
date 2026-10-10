@@ -40,7 +40,7 @@ const DefaultAddr = "127.0.0.1:8765"
 
 func init() {
 	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, ui: &ui{}}, nil
+		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, modes: d.Modes, ui: &ui{}}, nil
 	})
 }
 
@@ -50,6 +50,7 @@ type Plugin struct {
 	commands *commands.Registry
 	tree     plugin.Plugins
 	panes    plugin.Panes
+	modes    plugin.Modes
 	ui       *ui
 }
 
@@ -91,6 +92,9 @@ func (p *Plugin) theUI() *ui {
 	if p.ui.panes == nil {
 		p.ui.panes = p.panes
 	}
+	if p.ui.modes == nil {
+		p.ui.modes = p.modes
+	}
 	return p.ui
 }
 
@@ -102,6 +106,7 @@ type ui struct {
 	commands *commands.Registry
 	tree     plugin.Plugins
 	panes    plugin.Panes
+	modes    plugin.Modes
 
 	mu      sync.Mutex
 	clients map[chan event]struct{}
@@ -139,6 +144,8 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/command", u.command)
 	mux.HandleFunc("/api/plugins", u.pluginsGet)
 	mux.HandleFunc("/api/panes", u.panesGet)
+	mux.HandleFunc("/api/modes", u.modesGet)
+	mux.HandleFunc("/api/modes/set", u.modesSet)
 	mux.HandleFunc("/api/plugins/set", u.pluginsSet)
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
@@ -951,6 +958,85 @@ func (u *ui) push(ch chan event, ev event) {
 	case ch <- ev:
 	default:
 	}
+}
+
+// --- modes ----------------------------------------------------------------
+
+// modeRow is one mode, for the control that switches them.
+type modeRow struct {
+	Name    string `json:"name"`
+	Summary string `json:"summary"`
+	Current bool   `json:"current"`
+}
+
+// modesGet reports the modes the harness knows about and which one is in force,
+// so the interface can offer a choice rather than a person having to remember
+// names. An empty list is normal: it means nothing offers modes.
+func (u *ui) modesGet(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if u.modes == nil {
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+
+	current := u.modes.Current().Name
+	all := u.modes.All()
+
+	rows := make([]modeRow, 0, len(all))
+	for _, m := range all {
+		rows = append(rows, modeRow{Name: m.Name, Summary: m.Summary, Current: m.Name == current})
+	}
+	_ = json.NewEncoder(w).Encode(rows)
+}
+
+type modeSetRequest struct {
+	Name string `json:"name"`
+}
+
+// modesSet switches mode.
+//
+// A name the harness does not know is a bad request, because the request asked
+// for something that is not a thing. Anything else that goes wrong while
+// switching is the server's problem, not the caller's. The mode is read back
+// off the tree, so a caller can see for itself whether the switch took.
+func (u *ui) modesSet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if u.modes == nil {
+		http.Error(w, "web: no modes are available", http.StatusServiceUnavailable)
+		return
+	}
+
+	var req modeSetRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+
+	known := false
+	for _, m := range u.modes.All() {
+		if m.Name == req.Name {
+			known = true
+			break
+		}
+	}
+	if !known {
+		http.Error(w, "web: no such mode: "+req.Name, http.StatusBadRequest)
+		return
+	}
+
+	if err := u.modes.Set(req.Name); err != nil {
+		http.Error(w, "web: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	u.broadcast(event{Kind: "modes"})
+	u.broadcast(event{Kind: "plugins"})
+	u.broadcast(event{Kind: "state"})
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // ensure the interface really is a frontend and a plugin, and that the object
