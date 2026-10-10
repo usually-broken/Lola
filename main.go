@@ -28,6 +28,7 @@ import (
 	// actually mount is decided by lola.yaml, not by this import.
 	_ "github.com/usually-broken/lola/plugins/all"
 
+	"github.com/usually-broken/lola/modes"
 	"github.com/usually-broken/lola/panes"
 	"github.com/usually-broken/lola/registry/config"
 )
@@ -144,6 +145,10 @@ func main() {
 	}
 	control := &treeControl{deps: deps}
 	deps.Plugins = control
+
+	// The mode seam. It reads which mode is in force off the tree, so the config
+	// file decides where the harness starts and nothing here names a mode.
+	deps.Modes = modes.New(control)
 
 	tree, err := cfg.Build(deps)
 	if err != nil {

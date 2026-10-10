@@ -10,10 +10,12 @@ package all
 import (
 	// The catalog. Keep sorted.
 	_ "github.com/usually-broken/lola/plugins/agentloop"
+	_ "github.com/usually-broken/lola/plugins/creator"
 	_ "github.com/usually-broken/lola/plugins/greet"
 	_ "github.com/usually-broken/lola/plugins/openai"
 	_ "github.com/usually-broken/lola/plugins/readfile"
 	_ "github.com/usually-broken/lola/plugins/runshell"
+	_ "github.com/usually-broken/lola/plugins/standard"
 	_ "github.com/usually-broken/lola/plugins/tui"
 	_ "github.com/usually-broken/lola/plugins/web"
 	_ "github.com/usually-broken/lola/plugins/writefile"

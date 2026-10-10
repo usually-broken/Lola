@@ -7,6 +7,9 @@
 # can replace it.
 
 plugins:
+  # The mode the harness starts in. Swap this line for `creator` to begin with
+  # the tools for growing the harness.
+  - standard
   - greet
   - openai
   - agent_loop

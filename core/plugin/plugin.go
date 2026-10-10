@@ -44,6 +44,10 @@ type Deps struct {
 	// Panes is where a plugin offers a panel to the interface. Nil means the
 	// interface is not accepting them, which is the default.
 	Panes Panes
+
+	// Modes is which bundle of capability the harness is running with, and how
+	// to switch. Nil means nothing is offering a choice, which is the default.
+	Modes Modes
 }
 
 // Pane is a panel a plugin contributes to the interface: where it goes, what
@@ -80,6 +84,42 @@ type Panes interface {
 
 	// All lists the panes contributed, in the order they were added.
 	All() []Pane
+}
+
+// Mode is one way the harness can be configured to behave: a named bundle of
+// capability, contributed by a plugin rather than decided by the core.
+//
+// Deliberately not a flag. What a mode *is* is the tools its plugin puts in the
+// registry while it is mounted, so adding a mode is adding a plugin, and
+// switching a mode is mounting one and unmounting another.
+type Mode struct {
+	// Name is what a person sees: "standard", "creator".
+	Name string `json:"name"`
+
+	// Summary is one line saying what the mode is for.
+	Summary string `json:"summary"`
+
+	// Node is the plugin that has to be mounted for the mode to be in force.
+	// Separate from Name so a mode can be called something a person reads while
+	// its plugin is called something the tree reads.
+	Node string `json:"node"`
+}
+
+// Modes is which mode the harness is in, and how to change it.
+//
+// One mode is active at a time, and the seam owns the move rather than the
+// caller: mounting one plugin and unmounting the other are a single step, so
+// there is never a moment with two modes mounted or none.
+type Modes interface {
+	// All lists every mode the harness knows about.
+	All() []Mode
+
+	// Current is the mode in force.
+	Current() Mode
+
+	// Set switches to a mode. An unknown name is refused rather than guessed
+	// at, and a switch that fails leaves the mode already in force untouched.
+	Set(name string) error
 }
 
 // Plugins is the plugin tree as something else sees it: a frontend that wants
