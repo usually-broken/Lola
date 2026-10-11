@@ -19,3 +19,10 @@ credentials/
 
 # Saved sessions are local state, not source
 sessions/
+
+# Logs — the harness writes one when it is run from the repo directory
+*.log
+
+# Providers added from the interface. Those normally live in the harness home,
+# but running with the repo as the home directory would put one here.
+/providers.yaml
