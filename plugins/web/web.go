@@ -29,6 +29,7 @@ import (
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/session"
+	"github.com/usually-broken/lola/providers"
 )
 
 //go:embed index.html
@@ -146,6 +147,8 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/panes", u.panesGet)
 	mux.HandleFunc("/api/modes", u.modesGet)
 	mux.HandleFunc("/api/modes/set", u.modesSet)
+	mux.HandleFunc("/api/providers", u.providersGet)
+	mux.HandleFunc("/api/providers/set", u.providersSet)
 	mux.HandleFunc("/api/plugins/set", u.pluginsSet)
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
@@ -1035,6 +1038,103 @@ func (u *ui) modesSet(w http.ResponseWriter, r *http.Request) {
 
 	u.broadcast(event{Kind: "modes"})
 	u.broadcast(event{Kind: "plugins"})
+	u.broadcast(event{Kind: "state"})
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// --- providers ------------------------------------------------------------
+
+// switchable is the provider in use, when it can say what else there is and
+// change which one is being used. A single-endpoint provider cannot, and that
+// isn't an error: the page just gets an empty list and shows no control.
+type switchable interface {
+	All() []providers.Entry
+	Current() string
+	Set(name string) error
+}
+
+// providerRow is one endpoint, for the control that switches them.
+type providerRow struct {
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	KeyFrom string `json:"keyFrom,omitempty"`
+	Current bool   `json:"current"`
+}
+
+// providersGet reports where model calls can go, and which one is in use.
+//
+// It reports names, urls, and where a key comes from — never a key. The entry
+// type keeps the key itself out of anything that can be serialised, so a page
+// cannot be handed a secret even by accident.
+func (u *ui) providersGet(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	sw, ok := u.rt.Provider.(switchable)
+	if !ok {
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+
+	current := sw.Current()
+	all := sw.All()
+
+	rows := make([]providerRow, 0, len(all))
+	for _, e := range all {
+		rows = append(rows, providerRow{
+			Name:    e.Name,
+			URL:     e.URL,
+			KeyFrom: e.KeyFrom,
+			Current: e.Name == current,
+		})
+	}
+	_ = json.NewEncoder(w).Encode(rows)
+}
+
+type providerSetRequest struct {
+	Name string `json:"name"`
+}
+
+// providersSet changes which endpoint model calls go to. It takes effect on the
+// next call rather than the next restart.
+//
+// A name the harness doesn't have is a bad request, because the request asked
+// for something that isn't a thing. Anything else that goes wrong is ours.
+func (u *ui) providersSet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	sw, ok := u.rt.Provider.(switchable)
+	if !ok {
+		http.Error(w, "web: the provider in use cannot be switched", http.StatusServiceUnavailable)
+		return
+	}
+
+	var req providerSetRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+
+	known := false
+	for _, e := range sw.All() {
+		if e.Name == req.Name {
+			known = true
+			break
+		}
+	}
+	if !known {
+		http.Error(w, "web: no such provider: "+req.Name, http.StatusBadRequest)
+		return
+	}
+
+	if err := sw.Set(req.Name); err != nil {
+		http.Error(w, "web: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	u.broadcast(event{Kind: "providers"})
 	u.broadcast(event{Kind: "state"})
 	w.WriteHeader(http.StatusAccepted)
 }

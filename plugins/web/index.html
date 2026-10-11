@@ -506,7 +506,8 @@ main.conversation.is-empty .hero { flex: 0 0 auto; margin-bottom: 10px; }
 .chip select:disabled { cursor: default; }
 
 /* An id beats the browser's own [hidden] rule, so it has to be said again. */
-#modePick[hidden] { display: none; }
+#modePick[hidden], #providerPick[hidden] { display: none; }
+#providerCv[hidden] { display: none; }
 
 #modeChip.mode-ask { color: #8a5b00; }
 #modeChip.mode-open { color: #a3341f; }
@@ -962,6 +963,12 @@ button:disabled { opacity: 0.5; cursor: default; }
           <span id="modeName">mode</span>
           <span class="cv"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span>
         </button>
+
+        <button type="button" id="providerPick" class="chip" title="Where model calls go">
+          <span class="ic"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.6 4.4h10.8v7.2H2.6z"/><path d="M2.6 6.8h10.8"/><path d="M5 9.4h3.2"/></svg></span>
+          <span id="providerName">local</span>
+          <span class="cv" id="providerCv"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span>
+        </button>
       </div>
 
       <form id="composer">
@@ -1220,6 +1227,7 @@ stream.onmessage = (e) => {
     case 'busy':     setBusy(ev.busy); break;
     case 'command':  add('cmd', ev.text); break;
     case 'modes':    loadModes(); break;
+    case 'providers': loadProviders(); break;
     case 'state':    loadState(); break;
     case 'plugins':  loadPanes(); break;
     case 'sessions': loadSessions(); break;
@@ -1667,6 +1675,56 @@ async function loadModes() {
   };
 }
 
+// Where model calls go. Switching takes effect on the next call rather than the
+// next restart, so a small local model can be swapped for a sharp one for the
+// job in hand. It shows the endpoint's name and where its key comes from —
+// never the key itself, which never leaves the server.
+async function loadProviders() {
+  const chip = document.getElementById('providerPick');
+  const label = document.getElementById('providerName');
+  const chevron = document.getElementById('providerCv');
+  if (!chip || !label) return;
+
+  let list = [];
+  try {
+    list = await (await fetch('/api/providers')).json();
+  } catch {
+    list = [];
+  }
+
+  if (!list || !list.length) {
+    chip.hidden = true;
+    return;
+  }
+  chip.hidden = false;
+
+  const current = list.find((p) => p.current) || list[0];
+  label.textContent = current.name;
+  chip.title = current.url + (current.keyFrom ? ' — key from ' + current.keyFrom : '');
+
+  // With one endpoint there is nothing to switch to, so it reads as a label
+  // rather than pretending to be a menu.
+  const one = list.length < 2;
+  if (chevron) chevron.hidden = one;
+  chip.onclick = one
+    ? null
+    : async () => {
+        const at = list.findIndex((p) => p.name === current.name);
+        const next = list[(at + 1) % list.length];
+
+        const res = await fetch('/api/providers/set', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: next.name }),
+        });
+        if (!res.ok) add('msg err', await res.text());
+
+        loadProviders();
+        // A different endpoint has a different model list.
+        loadModelPicker();
+      };
+}
+
 // Whether the pane is empty is decided from the transcript itself rather than
 // from every place that might add a message or clear one.
 function syncEmpty() {
@@ -1813,6 +1871,7 @@ loadPanes();
 loadModelPicker();
 loadComposer();
 loadModes();
+loadProviders();
 
 // Sending.
 form.addEventListener('submit', async (e) => {
