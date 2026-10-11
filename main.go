@@ -30,6 +30,7 @@ import (
 
 	"github.com/usually-broken/lola/modes"
 	"github.com/usually-broken/lola/panes"
+	"github.com/usually-broken/lola/providers"
 	"github.com/usually-broken/lola/registry/config"
 )
 
@@ -164,6 +165,31 @@ func main() {
 	fmt.Println("mounted:", strings.Join(tree.Names(), ", "))
 	fmt.Println("workspace:", strings.Join(roots.Dirs(), ", "))
 
+	// Where model calls go, decided once for every way of running: the flag if
+	// it was given, so an experiment needs no config edit, and otherwise the
+	// config file, where the first endpoint listed is the one we start on.
+	specs := make([]providers.Spec, 0, len(cfg.Providers))
+	for _, p := range cfg.Providers {
+		specs = append(specs, providers.Spec{Name: p.Name, URL: p.URL, Key: p.Key})
+	}
+	if *baseURL != "" {
+		specs = []providers.Spec{{Name: "command line", URL: *baseURL}}
+	}
+	if len(specs) == 0 {
+		specs = []providers.Spec{{Name: "local", URL: openai.DefaultBaseURL}}
+	}
+
+	entries, err := providers.Entries(specs)
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+	modelCalls, err := providers.New(func(e providers.Entry, key string) llm.Provider {
+		return openai.New(openai.Options{BaseURL: e.URL, APIKey: key})
+	}, entries...)
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+
 	// The TUI frontend, when asked for. It is a plugin too, reached through
 	// the tree like everything else.
 	if *tuiMode || *webMode {
@@ -178,7 +204,10 @@ func main() {
 				w.SetAddr(*webAddr)
 			}
 		}
-		rt, err := buildRuntime(tree, toolRegistry, roots, guardRules, *model, *configPath, *baseURL)
+		// Where model calls go. The command line flag wins, so an experiment
+		// does not need a config edit; otherwise the config file decides, and
+		// the first endpoint listed is the one the harness starts on.
+		rt, err := buildRuntime(tree, toolRegistry, roots, guardRules, *model, *configPath, modelCalls)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -218,12 +247,8 @@ func main() {
 		return
 	}
 
-	// The model adapter is mounted as a plugin too, so it is reached through
-	// the tree rather than built here.
-	provider, err := modelProvider(tree, *baseURL)
-	if err != nil {
-		log.Fatalf("%v", err)
-	}
+	// Where model calls go, decided once above rather than here.
+	provider := modelCalls
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -372,11 +397,7 @@ func frontendFromTree(tree *config.Tree, name string) (frontend.Frontend, error)
 }
 
 // buildRuntime assembles what a frontend needs from the mounted tree.
-func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath, baseURL string) (frontend.Runtime, error) {
-	provider, err := modelProvider(tree, baseURL)
-	if err != nil {
-		return frontend.Runtime{}, err
-	}
+func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath string, provider llm.Provider) (frontend.Runtime, error) {
 	loop, err := agentFromTree(tree)
 	if err != nil {
 		return frontend.Runtime{}, err
@@ -400,21 +421,6 @@ func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, roots *worksp
 
 // modelProvider pulls the model adapter out of the mounted tree. If the tree
 // has no adapter, it says so plainly.
-func modelProvider(tree *config.Tree, baseURL string) (llm.Provider, error) {
-	p, ok := tree.Get("openai")
-	if !ok {
-		return nil, fmt.Errorf("no model adapter mounted: add 'openai' to %s", config.DefaultPath)
-	}
-	adapter, ok := p.(*openai.Plugin)
-	if !ok {
-		return nil, fmt.Errorf("mounted openai plugin is not a model adapter")
-	}
-	if baseURL != "" {
-		return openai.New(openai.Options{BaseURL: baseURL}), nil
-	}
-	return adapter.Provider(), nil
-}
-
 // agentFromTree pulls the agent loop out of the mounted tree.
 func agentFromTree(tree *config.Tree) (agent.Agent, error) {
 	p, ok := tree.Get("agent_loop")
