@@ -149,6 +149,8 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/modes/set", u.modesSet)
 	mux.HandleFunc("/api/providers", u.providersGet)
 	mux.HandleFunc("/api/providers/set", u.providersSet)
+	mux.HandleFunc("/api/providers/add", u.providersAdd)
+	mux.HandleFunc("/api/providers/remove", u.providersRemove)
 	mux.HandleFunc("/api/plugins/set", u.pluginsSet)
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
@@ -1051,6 +1053,8 @@ type switchable interface {
 	All() []providers.Entry
 	Current() string
 	Set(name string) error
+	Add(sp providers.Spec) (providers.Entry, error)
+	Remove(name string) error
 }
 
 // providerRow is one endpoint, for the control that switches them.
@@ -1131,6 +1135,104 @@ func (u *ui) providersSet(w http.ResponseWriter, r *http.Request) {
 
 	if err := sw.Set(req.Name); err != nil {
 		http.Error(w, "web: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	u.broadcast(event{Kind: "providers"})
+	u.broadcast(event{Kind: "state"})
+	w.WriteHeader(http.StatusAccepted)
+}
+
+type providerAddRequest struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+
+	// Key is either the name of an environment variable to read the key from,
+	// or the key itself. The screen asks for the variable name, because a key
+	// written down is a key written down.
+	Key string `json:"key"`
+}
+
+// providersAdd makes an endpoint available. Adding one already there replaces
+// it, so a url typed wrongly is a correction rather than a fight.
+func (u *ui) providersAdd(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	sw, ok := u.rt.Provider.(switchable)
+	if !ok {
+		http.Error(w, "web: the provider in use cannot be changed", http.StatusServiceUnavailable)
+		return
+	}
+
+	var req providerAddRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+	if req.Name == "" || req.URL == "" {
+		http.Error(w, "web: a provider needs a name and a url", http.StatusBadRequest)
+		return
+	}
+
+	entry, err := sw.Add(providers.Spec{Name: req.Name, URL: req.URL, Key: req.Key})
+	if err != nil {
+		http.Error(w, "web: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	u.broadcast(event{Kind: "providers"})
+	u.broadcast(event{Kind: "state"})
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(providerRow{
+		Name:    entry.Name,
+		URL:     entry.URL,
+		KeyFrom: entry.KeyFrom,
+	})
+}
+
+type providerRemoveRequest struct {
+	Name string `json:"name"`
+}
+
+// providersRemove takes an endpoint out. The name is checked against the ones
+// the harness has before the removal is attempted, so a name that isn't a
+// provider is a bad request rather than our fault.
+func (u *ui) providersRemove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	sw, ok := u.rt.Provider.(switchable)
+	if !ok {
+		http.Error(w, "web: the provider in use cannot be changed", http.StatusServiceUnavailable)
+		return
+	}
+
+	var req providerRemoveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+
+	known := false
+	for _, e := range sw.All() {
+		if e.Name == req.Name {
+			known = true
+			break
+		}
+	}
+	if !known {
+		http.Error(w, "web: no such provider: "+req.Name, http.StatusBadRequest)
+		return
+	}
+
+	if err := sw.Remove(req.Name); err != nil {
+		http.Error(w, "web: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 

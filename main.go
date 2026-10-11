@@ -179,6 +179,29 @@ func main() {
 		specs = []providers.Spec{{Name: "local", URL: openai.DefaultBaseURL}}
 	}
 
+	// Providers added from an interface are kept in the harness home, not in the
+	// repo, so nothing written by clicking a button can end up in a commit. The
+	// config file wins where both name the same provider.
+	savedCfg, err := config.Load(home.ProvidersPath())
+	var saved []providers.Spec
+	if err == nil {
+		for _, p := range savedCfg.Providers {
+			saved = append(saved, providers.Spec{Name: p.Name, URL: p.URL, Key: p.Key})
+		}
+	}
+	for _, sp := range saved {
+		named := false
+		for _, existing := range specs {
+			if existing.Name == sp.Name {
+				named = true
+				break
+			}
+		}
+		if !named {
+			specs = append(specs, sp)
+		}
+	}
+
 	entries, err := providers.Entries(specs)
 	if err != nil {
 		log.Fatalf("%v", err)
@@ -189,6 +212,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
+
+	// Where a provider added while the harness runs gets saved.
+	modelCalls.Keep(providers.NewStore(home.ProvidersPath(), saved))
 
 	// The TUI frontend, when asked for. It is a plugin too, reached through
 	// the tree like everything else.

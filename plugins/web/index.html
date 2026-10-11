@@ -998,6 +998,7 @@ button:disabled { opacity: 0.5; cursor: default; }
       <button type="button" data-pane="general" class="active">General</button>
       <button type="button" data-pane="permissions">Permissions</button>
       <button type="button" data-pane="plugins">Plugins</button>
+      <button type="button" data-pane="providers">Providers</button>
     </div>
 
     <div class="pane">
@@ -1066,6 +1067,19 @@ button:disabled { opacity: 0.5; cursor: default; }
         <h2>Plugins</h2>
         <div class="why">Everything the harness is made of. Switching one off takes it out of the running harness — the config file is untouched, so this changes now, not next time.</div>
         <div id="pluginRows"></div>
+      </div>
+
+      <div id="pane-providers" hidden>
+        <h2>Providers</h2>
+        <div class="why">Where model calls go. Switching takes effect on the next call, not the next restart. Anything added here is saved to a file in the harness home rather than to the config in the repo, so nothing added by a button can ever end up in a commit.</div>
+        <div id="providerRows"></div>
+        <div class="row">
+          <input id="provAddName" type="text" placeholder="name" spellcheck="false">
+          <input id="provAddUrl" type="text" placeholder="https://openrouter.ai/api/v1" spellcheck="false">
+          <input id="provAddKey" type="text" placeholder="key: VARIABLE_NAME (optional)" spellcheck="false">
+          <button id="provAddBtn" type="button">Add</button>
+        </div>
+        <div class="note-line" id="provNote"></div>
       </div>
     </div>
 
@@ -1464,10 +1478,11 @@ function selectPane(which) {
   for (const b of sheet.querySelectorAll('.nav button')) {
     b.classList.toggle('active', b.dataset.pane === which);
   }
-  for (const id of ['general', 'permissions', 'plugins']) {
+  for (const id of ['general', 'permissions', 'plugins', 'providers']) {
     document.getElementById('pane-' + id).hidden = id !== which;
   }
   if (which === 'plugins') drawPlugins();
+  if (which === 'providers') drawProviders();
 }
 
 // Every plugin the harness knows about, with a switch. Switching one acts on
@@ -1635,6 +1650,100 @@ async function loadModelPicker() {
     loadState();
   });
 }
+
+// The endpoints the harness can use, and the ones added from here. Adding and
+// removing are saved at once, to the harness home rather than the config in the
+// repo, so a mistake stays a mistake instead of becoming a commit.
+async function drawProviders() {
+  const box = document.getElementById('providerRows');
+  if (!box) return;
+
+  let list = [];
+  try {
+    list = await (await fetch('/api/providers')).json();
+  } catch {
+    list = [];
+  }
+
+  box.innerHTML = '';
+  if (!list.length) {
+    const r = document.createElement('div');
+    r.className = 'row empty';
+    r.textContent = 'nothing set';
+    box.appendChild(r);
+    return;
+  }
+
+  for (const p of list) {
+    const r = document.createElement('div');
+    r.className = 'row';
+
+    const t = document.createElement('span');
+    t.textContent = p.name + '  ·  ' + p.url
+      + (p.keyFrom ? '  ·  key: ' + p.keyFrom : '')
+      + (p.current ? '  ·  in use' : '');
+
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.textContent = '×';
+    x.title = 'Remove';
+    x.addEventListener('click', async () => {
+      const res = await fetch('/api/providers/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: p.name }),
+      });
+      if (!res.ok) document.getElementById('provNote').textContent = await res.text();
+
+      drawProviders();
+      loadProviders();
+    });
+
+    r.appendChild(t);
+    r.appendChild(x);
+    box.appendChild(r);
+  }
+}
+
+// Add one: name, url, and — only if the endpoint needs one — the name of the
+// environment variable its key lives in. It asks for the variable's name on
+// purpose. A key typed in here would be a key written down.
+function wireProviderAdd() {
+  const go = async () => {
+    const name = document.getElementById('provAddName').value.trim();
+    const url = document.getElementById('provAddUrl').value.trim();
+    const key = document.getElementById('provAddKey').value.trim();
+    const note = document.getElementById('provNote');
+
+    if (!name || !url) {
+      note.textContent = 'A name and a url, at least.';
+      return;
+    }
+
+    const res = await fetch('/api/providers/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, url, key }),
+    });
+    if (!res.ok) {
+      note.textContent = await res.text();
+      return;
+    }
+
+    note.textContent = 'Added ' + name + ', saved in your harness home.';
+    for (const id of ['provAddName', 'provAddUrl', 'provAddKey']) {
+      document.getElementById(id).value = '';
+    }
+
+    drawProviders();
+    loadProviders();
+  };
+
+  document.getElementById('provAddBtn').addEventListener('click', go);
+}
+
+wireProviderAdd();
 
 // The mode: what the harness *is*, rather than what it may do. Switching it
 // mounts one bundle of capability and unmounts the other, so the tools the

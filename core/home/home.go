@@ -35,6 +35,11 @@ func Dir() string {
 // ConfigPath is where lola.yaml lives: the home directory.
 func ConfigPath() string { return filepath.Join(Dir(), "lola.yaml") }
 
+// ProvidersPath is where providers added from an interface are kept. It lives
+// with the harness rather than in the repo, so nothing written by clicking a
+// button is ever committed.
+func ProvidersPath() string { return filepath.Join(Dir(), "providers.yaml") }
+
 // SessionsDir is where saved sessions live: a folder inside the home directory.
 func SessionsDir() string { return filepath.Join(Dir(), "sessions") }
 
