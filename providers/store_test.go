@@ -3,6 +3,7 @@ package providers
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -101,6 +102,12 @@ func TestRemovingTakesItOutOfTheFileToo(t *testing.T) {
 }
 
 func TestTheSavedFileIsNotWorldReadable(t *testing.T) {
+	// Windows has no POSIX permission bits — everything reports 0666 whatever
+	// was asked for — so this only means something where they exist.
+	if runtime.GOOS == "windows" {
+		t.Skip("no POSIX permission bits on this platform")
+	}
+
 	store, path := tempStore(t)
 
 	if err := store.Add(Spec{Name: "cloud", URL: "https://example.invalid/v1", Key: "SOMETHING"}); err != nil {
