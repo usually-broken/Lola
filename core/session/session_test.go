@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/usually-broken/lola/core/llm"
 )
@@ -74,6 +75,10 @@ func TestListSortsPinnedFirstThenNewest(t *testing.T) {
 	if err := s.Save(first); err != nil {
 		t.Fatal(err)
 	}
+	// Long enough that the two saves cannot land in the same clock tick. On a
+	// coarse timer they would be equally new, and the order of two things saved
+	// at the same instant is genuinely undefined — not something to assert on.
+	time.Sleep(25 * time.Millisecond)
 	second := &Session{Title: "second"}
 	if err := s.Save(second); err != nil {
 		t.Fatal(err)

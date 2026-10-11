@@ -506,7 +506,8 @@ main.conversation.is-empty .hero { flex: 0 0 auto; margin-bottom: 10px; }
 .chip select:disabled { cursor: default; }
 
 /* An id beats the browser's own [hidden] rule, so it has to be said again. */
-#modePick[hidden] { display: none; }
+#modePick[hidden], #providerPick[hidden] { display: none; }
+#providerCv[hidden] { display: none; }
 
 #modeChip.mode-ask { color: #8a5b00; }
 #modeChip.mode-open { color: #a3341f; }
@@ -962,6 +963,12 @@ button:disabled { opacity: 0.5; cursor: default; }
           <span id="modeName">mode</span>
           <span class="cv"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span>
         </button>
+
+        <button type="button" id="providerPick" class="chip" title="Where model calls go">
+          <span class="ic"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.6 4.4h10.8v7.2H2.6z"/><path d="M2.6 6.8h10.8"/><path d="M5 9.4h3.2"/></svg></span>
+          <span id="providerName">local</span>
+          <span class="cv" id="providerCv"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span>
+        </button>
       </div>
 
       <form id="composer">
@@ -991,6 +998,7 @@ button:disabled { opacity: 0.5; cursor: default; }
       <button type="button" data-pane="general" class="active">General</button>
       <button type="button" data-pane="permissions">Permissions</button>
       <button type="button" data-pane="plugins">Plugins</button>
+      <button type="button" data-pane="providers">Providers</button>
     </div>
 
     <div class="pane">
@@ -1059,6 +1067,19 @@ button:disabled { opacity: 0.5; cursor: default; }
         <h2>Plugins</h2>
         <div class="why">Everything the harness is made of. Switching one off takes it out of the running harness — the config file is untouched, so this changes now, not next time.</div>
         <div id="pluginRows"></div>
+      </div>
+
+      <div id="pane-providers" hidden>
+        <h2>Providers</h2>
+        <div class="why">Where model calls go. Switching takes effect on the next call, not the next restart. Anything added here is saved to a file in the harness home rather than to the config in the repo, so nothing added by a button can ever end up in a commit.</div>
+        <div id="providerRows"></div>
+        <div class="row">
+          <input id="provAddName" type="text" placeholder="name" spellcheck="false">
+          <input id="provAddUrl" type="text" placeholder="https://openrouter.ai/api/v1" spellcheck="false">
+          <input id="provAddKey" type="text" placeholder="key: VARIABLE_NAME (optional)" spellcheck="false">
+          <button id="provAddBtn" type="button">Add</button>
+        </div>
+        <div class="note-line" id="provNote"></div>
       </div>
     </div>
 
@@ -1220,6 +1241,7 @@ stream.onmessage = (e) => {
     case 'busy':     setBusy(ev.busy); break;
     case 'command':  add('cmd', ev.text); break;
     case 'modes':    loadModes(); break;
+    case 'providers': loadProviders(); break;
     case 'state':    loadState(); break;
     case 'plugins':  loadPanes(); break;
     case 'sessions': loadSessions(); break;
@@ -1456,10 +1478,11 @@ function selectPane(which) {
   for (const b of sheet.querySelectorAll('.nav button')) {
     b.classList.toggle('active', b.dataset.pane === which);
   }
-  for (const id of ['general', 'permissions', 'plugins']) {
+  for (const id of ['general', 'permissions', 'plugins', 'providers']) {
     document.getElementById('pane-' + id).hidden = id !== which;
   }
   if (which === 'plugins') drawPlugins();
+  if (which === 'providers') drawProviders();
 }
 
 // Every plugin the harness knows about, with a switch. Switching one acts on
@@ -1628,6 +1651,100 @@ async function loadModelPicker() {
   });
 }
 
+// The endpoints the harness can use, and the ones added from here. Adding and
+// removing are saved at once, to the harness home rather than the config in the
+// repo, so a mistake stays a mistake instead of becoming a commit.
+async function drawProviders() {
+  const box = document.getElementById('providerRows');
+  if (!box) return;
+
+  let list = [];
+  try {
+    list = await (await fetch('/api/providers')).json();
+  } catch {
+    list = [];
+  }
+
+  box.innerHTML = '';
+  if (!list.length) {
+    const r = document.createElement('div');
+    r.className = 'row empty';
+    r.textContent = 'nothing set';
+    box.appendChild(r);
+    return;
+  }
+
+  for (const p of list) {
+    const r = document.createElement('div');
+    r.className = 'row';
+
+    const t = document.createElement('span');
+    t.textContent = p.name + '  ·  ' + p.url
+      + (p.keyFrom ? '  ·  key: ' + p.keyFrom : '')
+      + (p.current ? '  ·  in use' : '');
+
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.textContent = '×';
+    x.title = 'Remove';
+    x.addEventListener('click', async () => {
+      const res = await fetch('/api/providers/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: p.name }),
+      });
+      if (!res.ok) document.getElementById('provNote').textContent = await res.text();
+
+      drawProviders();
+      loadProviders();
+    });
+
+    r.appendChild(t);
+    r.appendChild(x);
+    box.appendChild(r);
+  }
+}
+
+// Add one: name, url, and — only if the endpoint needs one — the name of the
+// environment variable its key lives in. It asks for the variable's name on
+// purpose. A key typed in here would be a key written down.
+function wireProviderAdd() {
+  const go = async () => {
+    const name = document.getElementById('provAddName').value.trim();
+    const url = document.getElementById('provAddUrl').value.trim();
+    const key = document.getElementById('provAddKey').value.trim();
+    const note = document.getElementById('provNote');
+
+    if (!name || !url) {
+      note.textContent = 'A name and a url, at least.';
+      return;
+    }
+
+    const res = await fetch('/api/providers/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, url, key }),
+    });
+    if (!res.ok) {
+      note.textContent = await res.text();
+      return;
+    }
+
+    note.textContent = 'Added ' + name + ', saved in your harness home.';
+    for (const id of ['provAddName', 'provAddUrl', 'provAddKey']) {
+      document.getElementById(id).value = '';
+    }
+
+    drawProviders();
+    loadProviders();
+  };
+
+  document.getElementById('provAddBtn').addEventListener('click', go);
+}
+
+wireProviderAdd();
+
 // The mode: what the harness *is*, rather than what it may do. Switching it
 // mounts one bundle of capability and unmounts the other, so the tools the
 // agent has change underneath while the page stays where it is.
@@ -1665,6 +1782,56 @@ async function loadModes() {
     if (!res.ok) add('msg err', await res.text());
     loadModes();
   };
+}
+
+// Where model calls go. Switching takes effect on the next call rather than the
+// next restart, so a small local model can be swapped for a sharp one for the
+// job in hand. It shows the endpoint's name and where its key comes from —
+// never the key itself, which never leaves the server.
+async function loadProviders() {
+  const chip = document.getElementById('providerPick');
+  const label = document.getElementById('providerName');
+  const chevron = document.getElementById('providerCv');
+  if (!chip || !label) return;
+
+  let list = [];
+  try {
+    list = await (await fetch('/api/providers')).json();
+  } catch {
+    list = [];
+  }
+
+  if (!list || !list.length) {
+    chip.hidden = true;
+    return;
+  }
+  chip.hidden = false;
+
+  const current = list.find((p) => p.current) || list[0];
+  label.textContent = current.name;
+  chip.title = current.url + (current.keyFrom ? ' — key from ' + current.keyFrom : '');
+
+  // With one endpoint there is nothing to switch to, so it reads as a label
+  // rather than pretending to be a menu.
+  const one = list.length < 2;
+  if (chevron) chevron.hidden = one;
+  chip.onclick = one
+    ? null
+    : async () => {
+        const at = list.findIndex((p) => p.name === current.name);
+        const next = list[(at + 1) % list.length];
+
+        const res = await fetch('/api/providers/set', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: next.name }),
+        });
+        if (!res.ok) add('msg err', await res.text());
+
+        loadProviders();
+        // A different endpoint has a different model list.
+        loadModelPicker();
+      };
 }
 
 // Whether the pane is empty is decided from the transcript itself rather than
@@ -1813,6 +1980,7 @@ loadPanes();
 loadModelPicker();
 loadComposer();
 loadModes();
+loadProviders();
 
 // Sending.
 form.addEventListener('submit', async (e) => {

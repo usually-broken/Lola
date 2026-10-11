@@ -142,7 +142,16 @@ func (s *Store) List() ([]*Session, error) {
 		if sessions[i].Pinned != sessions[j].Pinned {
 			return sessions[i].Pinned
 		}
-		return sessions[i].Updated.After(sessions[j].Updated)
+		if !sessions[i].Updated.Equal(sessions[j].Updated) {
+			return sessions[i].Updated.After(sessions[j].Updated)
+		}
+		// Two sessions saved inside the same clock tick have no order in time at
+		// all, which happens on platforms with a coarse timer. Falling back to
+		// something stable keeps the list from shuffling between refreshes.
+		if !sessions[i].Created.Equal(sessions[j].Created) {
+			return sessions[i].Created.After(sessions[j].Created)
+		}
+		return sessions[i].ID < sessions[j].ID
 	})
 	return sessions, nil
 }

@@ -52,6 +52,11 @@ type Registry struct {
 	entries []Entry
 	current string
 	build   Builder
+
+	// store, when set, is where a provider added at runtime is saved, so the
+	// change survives a restart. Nil means additions live until the harness
+	// stops, which is the honest default.
+	store *Store
 }
 
 // New builds the registry. The first entry is the one in use, so the config
@@ -106,6 +111,89 @@ func (r *Registry) Set(name string) error {
 		return fmt.Errorf("providers: unknown provider %q (known: %v)", name, r.names())
 	}
 	r.current = name
+	return nil
+}
+
+// Keep attaches where providers added at runtime are saved.
+func (r *Registry) Keep(s *Store) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.store = s
+}
+
+// Add makes a provider available, and saves it if a store is attached so it is
+// still there after a restart.
+//
+// Adding a name that already exists is a correction rather than a mistake, so it
+// replaces the entry instead of failing.
+func (r *Registry) Add(sp Spec) (Entry, error) {
+	if sp.Name == "" {
+		return Entry{}, fmt.Errorf("providers: a provider needs a name")
+	}
+	if sp.URL == "" {
+		return Entry{}, fmt.Errorf("providers: %s has no url", sp.Name)
+	}
+	e := entryFor(sp)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.store != nil {
+		if err := r.store.Add(sp); err != nil {
+			return Entry{}, err
+		}
+	}
+
+	replaced := false
+	for i := range r.entries {
+		if r.entries[i].Name == e.Name {
+			r.entries[i] = e
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		r.entries = append(r.entries, e)
+	}
+
+	return e, nil
+}
+
+// Remove takes a provider out, and out of the store if one is attached.
+//
+// If the one removed was in use, the first that remains takes over, so the
+// harness is never left pointing at nothing.
+func (r *Registry) Remove(name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	kept := r.entries[:0]
+	found := false
+	for _, e := range r.entries {
+		if e.Name == name {
+			found = true
+			continue
+		}
+		kept = append(kept, e)
+	}
+
+	if !found {
+		return fmt.Errorf("providers: unknown provider %q (known: %v)", name, r.names())
+	}
+	if len(kept) == 0 {
+		return fmt.Errorf("providers: %s is the only provider, so it cannot be removed", name)
+	}
+
+	r.entries = kept
+	if r.current == name {
+		r.current = r.entries[0].Name
+	}
+
+	if r.store != nil {
+		if _, err := r.store.Remove(name); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
