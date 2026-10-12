@@ -387,15 +387,13 @@ your own source is not something to lose the guard on by accident.
 ## Layout
 
 ```
-core/              the seams — llm, tools, agent, frontend, plugin registry —
-                   plus the guard, the workspace roots, the session store and
-                   the command registry
-plugins/           one directory per plugin
-plugins/all/       blank-imports every plugin so it registers (the catalog)
-registry/config/   reads lola.yaml and builds the tree
-panes/             the panels plugins offer the interface
-modes/             the modes that can be mounted, and switching between them
-providers/         the endpoints model calls can go to, and where their keys come from
+core/              the seams — llm, tools, agent, frontend, the plugin contract —
+                   and the machinery around them: the guard, the workspace, the
+                   session store, the command registry, the mode and pane
+                   registries, the provider list, and the config that builds the
+                   tree (core/registry/config)
+plugins/           one directory per plugin. This is where capabilities live.
+catalog/           blank-imports every plugin so it registers. Not a plugin.
 .github/workflows/ CI on every push and pull request; releases on a tag
 main.go            boots the tree
 ```
@@ -415,7 +413,7 @@ main.go            boots the tree
 
 3. Implement the contract: `Name()` and `Setup()`. `Setup` returns the plugin's
    teardown, which the tree calls when the plugin unmounts.
-4. Add the package to `plugins/all/all.go` so the compiler includes it.
+4. Add the package to `catalog/all.go` so the compiler includes it.
 5. Add its name to `lola.yaml` so it mounts.
 
 A tool plugin also implements `Description()`, `Schema()`, and `Run()` so the

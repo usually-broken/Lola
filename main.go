@@ -26,12 +26,12 @@ import (
 
 	// Blank-imported so every plugin's factory registers. Which plugins
 	// actually mount is decided by lola.yaml, not by this import.
-	_ "github.com/usually-broken/lola/plugins/all"
+	_ "github.com/usually-broken/lola/catalog"
 
-	"github.com/usually-broken/lola/modes"
-	"github.com/usually-broken/lola/panes"
-	"github.com/usually-broken/lola/providers"
-	"github.com/usually-broken/lola/registry/config"
+	"github.com/usually-broken/lola/core/modes"
+	"github.com/usually-broken/lola/core/panes"
+	"github.com/usually-broken/lola/core/providers"
+	"github.com/usually-broken/lola/core/registry/config"
 )
 
 // version is stamped at build time by the release build (see
