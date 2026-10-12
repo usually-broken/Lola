@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/tools"
 )
@@ -17,6 +18,10 @@ func (t *probeTree) Mounted() []string         { return append([]string(nil), t.
 func (t *probeTree) Available() []string       { return []string{"creator", "greet", "standard"} }
 func (t *probeTree) Mount(name string) error   { t.mounted = append(t.mounted, name); return nil }
 func (t *probeTree) Unmount(name string) error { return nil }
+
+// Get hands back nothing, because this double counts names without holding any
+// plugins. That is the honest answer rather than a pretend plugin.
+func (t *probeTree) Get(name string) (core.Plugin, bool) { return nil, false }
 
 var _ plugin.Plugins = (*probeTree)(nil)
 

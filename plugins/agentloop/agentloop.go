@@ -222,5 +222,14 @@ func (p *Plugin) runTool(ctx context.Context, call llm.ToolCall) llm.Message {
 	}
 }
 
-// Assert at compile time that the loop satisfies the seam.
-var _ agent.Agent = (*Plugin)(nil)
+// Watch registers a function called with each step's assistant message, so a
+// caller can watch the loop work without knowing what kind of plugin this is.
+func (p *Plugin) Watch(onStep agent.StepFunc) {
+	p.OnStep = onStep
+}
+
+// Assert at compile time that the loop satisfies the seams.
+var (
+	_ agent.Agent   = (*Plugin)(nil)
+	_ agent.Watcher = (*Plugin)(nil)
+)

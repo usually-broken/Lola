@@ -136,11 +136,42 @@ type Plugins interface {
 	// Available lists every plugin that could be mounted, sorted.
 	Available() []string
 
+	// Get returns a mounted plugin by name, so something can ask what a plugin
+	// actually is rather than only what it is called.
+	Get(name string) (core.Plugin, bool)
+
 	// Mount builds a plugin by name and adds it to the running tree.
 	Mount(name string) error
 
 	// Unmount removes a plugin from the running tree and leaves the rest.
 	Unmount(name string) error
+}
+
+// Find returns the first mounted plugin that satisfies T: the capability that
+// was asked for, rather than the name of whichever plugin happens to provide it.
+//
+// That distinction is the whole point. A harness whose binary names its plugins
+// has to be edited to change them, and cannot be added to by anything running
+// inside it. Asking for a capability means the parts of the tree can find each
+// other, and new ones can appear without the binary knowing.
+//
+// Finding nothing is a miss rather than an error: the caller knows what it was
+// looking for and can say so in its own words.
+func Find[T any](p Plugins) (T, bool) {
+	var zero T
+	if p == nil {
+		return zero, false
+	}
+	for _, name := range p.Mounted() {
+		inst, ok := p.Get(name)
+		if !ok {
+			continue
+		}
+		if found, ok := inst.(T); ok {
+			return found, true
+		}
+	}
+	return zero, false
 }
 
 // Factory builds one plugin from Deps.
