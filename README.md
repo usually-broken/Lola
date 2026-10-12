@@ -62,6 +62,7 @@ make build     # produces ./lola
 ~/.lola/
   bin/lola       the binary
   lola.yaml      the plugin config
+  providers.yaml providers added from the interface
   sessions/      saved sessions, one JSON file each
 ```
 
@@ -176,11 +177,14 @@ contribute a panel, and it appears in the place it asked for.
 
 Settings is a screen rather than a set of flags: the model is chosen from a
 list, the workspace and the guard's lists are edited as rows you add to and
-remove from, and every plugin is listed with a switch. Switching one takes it
-out of the running harness. The config file is not rewritten, so it is back on
-the next start unless you change the file too.
+remove from, every plugin is listed with a switch, and the providers are listed
+with the ones added from there. Switching a plugin takes it out of the running
+harness. The config file is not rewritten, so it is back on the next start
+unless you change the file too.
 
-The model is also switchable from the composer, where you already are.
+The model is also switchable from the composer, where you already are, and so is
+the provider: the chip beside it names the endpoint in use, and switches between
+the ones you have.
 
 A line starting with `/` is a command, through the same registry the TUI uses —
 `/help`, `/model`, `/workspace`, `/source`.
@@ -221,6 +225,7 @@ Which plugins mount is decided by `lola.yaml`, not by the code:
 
 ```yaml
 plugins:
+  - standard
   - greet
   - openai
   - agent_loop
@@ -236,6 +241,64 @@ A running harness can also be changed without touching the file: the browser
 interface's plugins screen mounts and unmounts a plugin while it runs. That
 affects the run in front of you only — the config is still what starts next
 time.
+
+## Modes
+
+A mode is what the harness *is*, rather than what it may do. It is defined like
+everything else: a plugin registers a mode's definition at startup, so the
+harness knows what modes exist before either is mounted, and the mode's
+capability is the tools its own plugin puts in the tool registry while it is
+mounted. Switching is mounting one and unmounting the other in a single step, so
+the harness is never both and never neither.
+
+Two ship:
+
+| Mode | What it adds |
+|---|---|
+| `standard` | Nothing. The harness with the plugins you listed, and nothing else. |
+| `creator` | `list_plugins` and `mount_plugin`, so the agent can see what else there is and mount it. |
+
+The starting mode is a line in the config like any other plugin:
+
+```yaml
+plugins:
+  - standard
+  ...
+```
+
+The browser interface switches modes from the chip above the composer, and the
+config still decides where the next start begins. `creator` deliberately cannot
+unmount itself: an agent should not be able to take apart the harness it is
+running in.
+
+## Providers
+
+Model calls go to one endpoint at a time. The list is a block in `lola.yaml`,
+and an entry is a name, a url, and — if it needs one — where its key comes from:
+
+```yaml
+providers:
+  - name: local
+    url: http://127.0.0.1:11434/v1
+  - name: cloud
+    url: https://openrouter.ai/api/v1
+    key: OPENROUTER_API_KEY
+```
+
+The `key` field is read two ways, and the shape decides which. A value that is a
+valid environment variable name — letters, digits, underscores — is read from the
+environment when a call is made, so no secret is in the file and the file can be
+committed. Anything else is taken as the literal key, which means it belongs in
+your own config in the harness home and never in a tracked one.
+
+Only the *source* of a key is ever reported — the name of the variable, or
+`config` — so a key cannot arrive in a page, a log or a summary by accident.
+
+In the browser interface the chip above the composer names the endpoint in use
+and switches between the ones you have. Providers can be added from Settings,
+which asks for a name, a url, and the name of the variable its key lives in
+rather than the key itself. Those are saved to `~/.lola/providers.yaml` — the
+harness home, not the repo — so nothing a button writes can end up in a commit.
 
 ## The workspace
 
@@ -314,6 +377,8 @@ plugins/           one directory per plugin
 plugins/all/       blank-imports every plugin so it registers (the catalog)
 registry/config/   reads lola.yaml and builds the tree
 panes/             the panels plugins offer the interface
+modes/             the modes that can be mounted, and switching between them
+providers/         the endpoints model calls can go to, and where their keys come from
 .github/workflows/ CI on every push and pull request; releases on a tag
 main.go            boots the tree
 ```
@@ -362,9 +427,14 @@ terminal interface with its own session management, and the file tools are
 bounded to a workspace you set.
 
 There is also a browser interface: a frame with a sidebar, a conversation and a
-details column, a settings screen for the model, the workspace and the guard,
-and a plugins screen that mounts and unmounts while the harness runs. A plugin
-can contribute a panel to it.
+details column, a settings screen for the model, the workspace, the guard and the
+providers, and a plugins screen that mounts and unmounts while the harness runs.
+A plugin can contribute a panel to it.
+
+Modes are plugins too, so `standard` and `creator` are mounted the same way as
+anything else — and the mode can be switched from the interface while it runs.
+Where model calls go is a list rather than a single endpoint, switchable from the
+composer, with providers addable from Settings and saved outside the repo.
 
 The guard's policy is edited in `lola.yaml` alongside the plugin list, and the
 interface's own commands are registered rather than hardcoded, so a plugin can
