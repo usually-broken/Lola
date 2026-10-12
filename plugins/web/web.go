@@ -28,8 +28,8 @@ import (
 	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/providers"
 	"github.com/usually-broken/lola/core/session"
-	"github.com/usually-broken/lola/providers"
 )
 
 //go:embed index.html

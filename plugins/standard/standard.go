@@ -8,8 +8,8 @@ package standard
 
 import (
 	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/modes"
 	"github.com/usually-broken/lola/core/plugin"
-	"github.com/usually-broken/lola/modes"
 )
 
 func init() {

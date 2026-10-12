@@ -1,11 +1,15 @@
-// Package all blank-imports every plugin so that their factories register.
+// Package catalog blank-imports every plugin so that their factories register.
+//
+// It is not a plugin: it has no manifest, it cannot be mounted, and it never
+// appears in the tree. But something has to bring the plugins into the binary,
+// because in Go a package's init only runs if something imports it — so this is
+// the something, which is why it sits beside core and plugins rather than inside
+// either of them.
 //
 // This is the only file that lists plugins at compile time. A new plugin is
 // added here so the compiler includes it; which plugins actually mount is
 // decided by lola.yaml, not by this file.
-//
-//go:generate go run ./internal/gen
-package all
+package catalog
 
 import (
 	// The catalog. Keep sorted.
