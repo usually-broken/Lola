@@ -27,7 +27,7 @@ const DefaultMaxSteps = 20
 
 func init() {
 	plugin.Register("agent_loop", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{tools: d.Tools, store: session.NewStore("")}, nil
+		return &Plugin{tools: d.Tools, plugins: d.Plugins}, nil
 	})
 }
 
@@ -37,7 +37,13 @@ type Plugin struct {
 	maxSteps int
 	conv     agent.Conversation
 
-	// store persists the conversation. When nil, the loop runs in memory only.
+	// plugins is the tree, asked for a session store when one is needed. The
+	// loop does not build its own: whoever owns the sessions folder offers one.
+	plugins plugin.Plugins
+
+	// store persists the conversation, once it has been found. Nil until then,
+	// and stays nil if nothing in the tree keeps sessions — in which case this
+	// loop keeps its memory in memory, which is not an error.
 	store *session.Store
 
 	// sess is the session being written to, created on the first save.
@@ -90,13 +96,27 @@ func (p *Plugin) SessionID() string {
 	return p.sess.ID
 }
 
+// sessionStore returns the store to keep sessions in: whatever the tree offers,
+// asked for once and remembered. Nothing offering one means this loop does not
+// persist, which is the honest reading of a config with no sessions plugin.
+func (p *Plugin) sessionStore() *session.Store {
+	if p.store != nil {
+		return p.store
+	}
+	if keeper, ok := plugin.Find[session.Keeper](p.plugins); ok {
+		p.store = keeper.Sessions()
+	}
+	return p.store
+}
+
 // Resume loads a saved session into this loop, so the conversation continues
 // where it left off. It replaces whatever is currently in memory.
 func (p *Plugin) Resume(id string) error {
-	if p.store == nil {
-		return fmt.Errorf("agent: no session store configured")
+	store := p.sessionStore()
+	if store == nil {
+		return fmt.Errorf("agent: nothing in the tree keeps sessions")
 	}
-	sess, err := p.store.Load(id)
+	sess, err := store.Load(id)
 	if err != nil {
 		return err
 	}
@@ -110,7 +130,8 @@ func (p *Plugin) Resume(id string) error {
 // session on first use. A loop with no store is not persisted, and that is not
 // an error — it just means this loop keeps its memory in memory.
 func (p *Plugin) persist(title string) {
-	if p.store == nil {
+	store := p.sessionStore()
+	if store == nil {
 		return
 	}
 	if p.sess == nil {
@@ -123,7 +144,7 @@ func (p *Plugin) persist(title string) {
 	// A failed save must not lose the conversation in memory, so the error is
 	// surfaced to the caller only via the session id staying empty. Saving is
 	// best-effort by design.
-	_ = p.store.Save(p.sess)
+	_ = store.Save(p.sess)
 }
 
 // Run drives one task to completion.

@@ -226,6 +226,15 @@ func main() {
 	// Where a provider added while the harness runs gets saved.
 	modelCalls.Keep(providers.NewStore(home.ProvidersPath(), saved))
 
+	// The store sessions are kept in comes out of the tree, so the loop, the
+	// frontends and this command line all read the same files through the same
+	// one. A config with no sessions plugin keeps them here instead, because a
+	// harness that quietly stops saving is worse than one that keeps them.
+	sessionStore := session.NewStore(sessionsDir())
+	if keeper, ok := plugin.Find[session.Keeper](control); ok {
+		sessionStore = keeper.Sessions()
+	}
+
 	// A frontend, when one is asked for by name. Which frontends exist is the
 	// tree's business rather than this program's: anything mounted that is one
 	// can be run, under the name the person typed.
@@ -237,7 +246,7 @@ func main() {
 				w.SetAddr(*frontendAddr)
 			}
 		}
-		rt, err := buildRuntime(control, toolRegistry, roots, guardRules, *model, *configPath, modelCalls)
+		rt, err := buildRuntime(control, toolRegistry, roots, guardRules, *model, *configPath, modelCalls, sessionStore)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -304,8 +313,7 @@ func main() {
 
 	// Session handling: list, resume, or start fresh.
 	if *listSessions {
-		store := session.NewStore(sessionsDir())
-		list, err := store.List()
+		list, err := sessionStore.List()
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -430,7 +438,7 @@ func frontendFromTree(plugins plugin.Plugins, name string) (frontend.Frontend, e
 }
 
 // buildRuntime assembles what a frontend needs from the mounted tree.
-func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath string, provider llm.Provider) (frontend.Runtime, error) {
+func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath string, provider llm.Provider, sessionStore *session.Store) (frontend.Runtime, error) {
 	loop, err := agentFromTree(plugins)
 	if err != nil {
 		return frontend.Runtime{}, err
@@ -442,6 +450,7 @@ func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *w
 		Plugins:     plugins.Mounted(),
 		Model:       model,
 		ConfigPath:  configPath,
+		Sessions:    sessionStore,
 		SessionsDir: sessionsDir(),
 		Workspace:   roots,
 		Guard:       guardRules,

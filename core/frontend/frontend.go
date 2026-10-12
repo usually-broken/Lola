@@ -12,6 +12,7 @@ import (
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
+	"github.com/usually-broken/lola/core/session"
 	"github.com/usually-broken/lola/core/settings"
 	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/core/workspace"
@@ -36,6 +37,11 @@ type Runtime struct {
 
 	// ConfigPath is the config file the tree was built from, for display.
 	ConfigPath string
+
+	// Sessions is the store sessions are kept in. It comes from the tree, so a
+	// frontend reads and writes the same ones the loop does rather than
+	// building its own store over the same folder.
+	Sessions *session.Store
 
 	// SessionsDir is the folder saved sessions live in, for display.
 	SessionsDir string
