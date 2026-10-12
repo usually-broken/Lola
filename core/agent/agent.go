@@ -51,6 +51,23 @@ type Agent interface {
 	Resume(id string) error
 }
 
+// StepFunc is told about one step of a run: the model's reply, which either
+// calls tools or ends the run.
+type StepFunc func(step int, msg llm.Message)
+
+// Watcher is an agent that can report its steps as it works, so a caller can
+// show the loop running rather than only its answer.
+//
+// Deliberately optional. Watching is not part of driving a task, so an agent
+// that cannot report its steps is still a perfectly good agent — a caller that
+// wants to watch says so by asking for this interface, and takes no for an
+// answer.
+type Watcher interface {
+	// Watch registers a function to be called with each step's assistant
+	// message, including the steps that call no tools.
+	Watch(onStep StepFunc)
+}
+
 // Conversation carries the messages of a session across runs, so a follow-up
 // task is a continuation rather than a fresh start.
 //

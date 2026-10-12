@@ -146,7 +146,7 @@ lola --task "..." --model gpt-oss:20b-cloud --debug
 For a full-screen interface instead of command-line flags:
 
 ```sh
-lola --tui --model gpt-oss:20b-cloud
+lola --frontend tui --model gpt-oss:20b-cloud
 ```
 
 You get a header, a status bar showing the mounted plugins and the model, a
@@ -178,7 +178,7 @@ make it appear.
 The same harness in a web page:
 
 ```sh
-lola --web --model gpt-oss:20b-cloud
+lola --frontend web --model gpt-oss:20b-cloud
 ```
 
 Then open http://127.0.0.1:8765. Same agent, same tools, same sessions, same
@@ -219,9 +219,8 @@ The theme is a single block of CSS variables at the top of
 | `--task` | Run the agent loop on a task, to completion |
 | `--then` | A follow-up task in the same conversation (repeatable) |
 | `--prompt` | Ask the model one question, no tools |
-| `--tui` | Full-screen terminal interface |
-| `--web` | Serve the browser interface |
-| `--web-addr` | Where the browser interface listens (default `127.0.0.1:8765`) |
+| `--frontend` | Run a frontend plugin by name, e.g. `tui` or `web` (see `--plugins`) |
+| `--addr` | Where a frontend that listens does so (default `127.0.0.1:8765`) |
 | `--workspace` | A directory the file tools may touch (repeatable) |
 | `--source` | Where the harness's own source lives, so editing it is gated |
 | `--model` | Which model to use (default `gemma4:cloud`) |
@@ -253,6 +252,13 @@ plugins:
 ```
 
 Add a line to mount a plugin. Delete a line to drop it. The config decides.
+
+Nothing in the binary names a plugin. It asks the tree for a capability — the
+thing that can drive a task, the thing that can build a provider — and uses
+whatever it gets. So a plugin can be replaced, or a new one written, without
+touching the program, and one plugin can find another without either knowing the
+other's name. The one name that comes from code is a frontend, because choosing
+which one to run is a person's decision rather than the program's.
 
 A running harness can also be changed without touching the file: the browser
 interface's plugins screen mounts and unmounts a plugin while it runs. That

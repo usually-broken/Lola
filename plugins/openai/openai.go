@@ -17,6 +17,7 @@ import (
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/providers"
 )
 
 func init() {
@@ -41,8 +42,10 @@ func (p *Plugin) Setup() (func() error, error) { return func() error { return ni
 // Provider returns the model adapter this plugin contributes.
 func (p *Plugin) Provider() llm.Provider { return p.provider }
 
-// DefaultBaseURL is the local Ollama server.
-const DefaultBaseURL = "http://127.0.0.1:11434/v1"
+// DefaultBaseURL is the local Ollama server. The providers seam owns this
+// value, since it owns where calls go; the name stays here for callers who
+// think in terms of this adapter.
+const DefaultBaseURL = providers.DefaultURL
 
 // Provider talks to an OpenAI-compatible chat completions endpoint.
 type Provider struct {

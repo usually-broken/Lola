@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/commands"
 	"github.com/usually-broken/lola/core/frontend"
@@ -21,8 +22,6 @@ import (
 	"github.com/usually-broken/lola/core/settings"
 	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/core/workspace"
-	"github.com/usually-broken/lola/plugins/agentloop"
-	"github.com/usually-broken/lola/plugins/openai"
 
 	// Blank-imported so every plugin's factory registers. Which plugins
 	// actually mount is decided by lola.yaml, not by this import.
@@ -42,6 +41,7 @@ var version = "dev"
 // main does not have to import the registry package to satisfy it.
 type mountedTree interface {
 	Names() []string
+	Get(name string) (core.Plugin, bool)
 	MountOne(plugin.Deps, string) error
 	UnmountOne(string) error
 }
@@ -55,6 +55,10 @@ type treeControl struct {
 
 // Mounted lists what is in the tree now.
 func (t *treeControl) Mounted() []string { return t.reg.Names() }
+
+// Get returns a mounted plugin by name, so a caller can ask what a plugin
+// actually is rather than only what it is called.
+func (t *treeControl) Get(name string) (core.Plugin, bool) { return t.reg.Get(name) }
 
 // Available lists every plugin that exists to be mounted.
 func (t *treeControl) Available() []string { return plugin.Names() }
@@ -73,9 +77,8 @@ func main() {
 	model := flag.String("model", "gemma4:cloud", "model to use")
 	baseURL := flag.String("base-url", "", "OpenAI-compatible endpoint (default: local Ollama)")
 	configPath := flag.String("config", config.DefaultPath, "path to the plugin config file")
-	tuiMode := flag.Bool("tui", false, "full-screen terminal interface")
-	webMode := flag.Bool("web", false, "serve the browser interface")
-	webAddr := flag.String("web-addr", "127.0.0.1:8765", "address for the browser interface")
+	frontendName := flag.String("frontend", "", "the frontend plugin to run, by name (see -plugins)")
+	frontendAddr := flag.String("addr", "127.0.0.1:8765", "address for a frontend that listens on one")
 	var workspaceFlag repeatableFlag
 	flag.Var(&workspaceFlag, "workspace", "a directory the agent's file tools may touch (repeatable; defaults to the home workspace)")
 	sourceDir := flag.String("source", "", "where the harness's own source lives, so editing it needs approval")
@@ -176,7 +179,7 @@ func main() {
 		specs = []providers.Spec{{Name: "command line", URL: *baseURL}}
 	}
 	if len(specs) == 0 {
-		specs = []providers.Spec{{Name: "local", URL: openai.DefaultBaseURL}}
+		specs = []providers.Spec{{Name: "local", URL: providers.DefaultURL}}
 	}
 
 	// Providers added from an interface are kept in the harness home, not in the
@@ -206,8 +209,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
+	// The model adapter comes out of the tree too, so nothing here has to know
+	// which adapter is mounted, or that there is one, beyond the fact that
+	// something in there can build a provider.
+	adapter, ok := plugin.Find[llm.Adapter](control)
+	if !ok {
+		log.Fatalf("no model adapter mounted: nothing in the tree can build a provider — add one to %s", *configPath)
+	}
 	modelCalls, err := providers.New(func(e providers.Entry, key string) llm.Provider {
-		return openai.New(openai.Options{BaseURL: e.URL, APIKey: key})
+		return adapter.ProviderFor(e.URL, key)
 	}, entries...)
 	if err != nil {
 		log.Fatalf("%v", err)
@@ -216,28 +226,22 @@ func main() {
 	// Where a provider added while the harness runs gets saved.
 	modelCalls.Keep(providers.NewStore(home.ProvidersPath(), saved))
 
-	// The TUI frontend, when asked for. It is a plugin too, reached through
-	// the tree like everything else.
-	if *tuiMode || *webMode {
-		name := "tui"
-		if *webMode {
-			name = "web"
-		}
-		// A browser frontend needs to know where to listen, and it needs to
-		// hear that before its Frontend() is taken.
-		if p, ok := tree.Get(name); ok {
+	// A frontend, when one is asked for by name. Which frontends exist is the
+	// tree's business rather than this program's: anything mounted that is one
+	// can be run, under the name the person typed.
+	if *frontendName != "" {
+		// A frontend that listens needs to know where, and it needs to hear
+		// that before its Frontend() is taken.
+		if p, ok := control.Get(*frontendName); ok {
 			if w, ok := p.(interface{ SetAddr(string) }); ok {
-				w.SetAddr(*webAddr)
+				w.SetAddr(*frontendAddr)
 			}
 		}
-		// Where model calls go. The command line flag wins, so an experiment
-		// does not need a config edit; otherwise the config file decides, and
-		// the first endpoint listed is the one the harness starts on.
-		rt, err := buildRuntime(tree, toolRegistry, roots, guardRules, *model, *configPath, modelCalls)
+		rt, err := buildRuntime(control, toolRegistry, roots, guardRules, *model, *configPath, modelCalls)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
-		fe, err := frontendFromTree(tree, name)
+		fe, err := frontendFromTree(control, *frontendName)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -247,7 +251,7 @@ func main() {
 			gate.SetApprover(ap.Approver())
 		}
 		if err := fe.Run(context.Background(), rt); err != nil {
-			log.Fatalf("tui: %v", err)
+			log.Fatalf("frontend: %v", err)
 		}
 		return
 	}
@@ -293,7 +297,7 @@ func main() {
 
 	// The agent loop is mounted as a plugin too, so the loop driving this run
 	// is the one the config chose.
-	loop, err := agentFromTree(tree)
+	loop, err := agentFromTree(control)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
@@ -333,9 +337,10 @@ func main() {
 		loop.Reset()
 	}
 
-	// Watch it work, when it's our default loop.
-	if al, ok := loop.(*agentloop.Plugin); ok {
-		al.OnStep = func(step int, msg llm.Message) {
+	// Watch it work, if this loop can report its steps. Nothing here knows which
+	// plugin drives the loop; it only knows what the loop can do.
+	if w, ok := loop.(agent.Watcher); ok {
+		w.Watch(func(step int, msg llm.Message) {
 			if len(msg.ToolCalls) == 0 {
 				fmt.Printf("  step %d: model answered\n", step)
 				return
@@ -343,7 +348,7 @@ func main() {
 			for _, call := range msg.ToolCalls {
 				fmt.Printf("  step %d: calls %s %s\n", step, call.Name, string(call.Arguments))
 			}
-		}
+		})
 	}
 
 	// Print the first task's answer, then each follow-up's.
@@ -409,22 +414,24 @@ func sessionsDir() string {
 	return home.SessionsDir()
 }
 
-// frontendFromTree pulls the TUI frontend out of the mounted tree.
-func frontendFromTree(tree *config.Tree, name string) (frontend.Frontend, error) {
-	p, ok := tree.Get(name)
+// frontendFromTree pulls a frontend out of the mounted tree by the name it was
+// asked for, which is the one place a plugin's name legitimately comes from a
+// person rather than from this program.
+func frontendFromTree(plugins plugin.Plugins, name string) (frontend.Frontend, error) {
+	inst, ok := plugins.Get(name)
 	if !ok {
-		return nil, fmt.Errorf("no %s frontend mounted: add '%s' to %s", name, name, config.DefaultPath)
+		return nil, fmt.Errorf("no %s mounted: add it to the config, or ask for one that is there (%v)", name, plugins.Mounted())
 	}
-	f, ok := p.(interface{ Frontend() frontend.Frontend })
+	f, ok := inst.(interface{ Frontend() frontend.Frontend })
 	if !ok {
-		return nil, fmt.Errorf("mounted %s plugin is not a frontend", name)
+		return nil, fmt.Errorf("the mounted %s is not a frontend", name)
 	}
 	return f.Frontend(), nil
 }
 
 // buildRuntime assembles what a frontend needs from the mounted tree.
-func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath string, provider llm.Provider) (frontend.Runtime, error) {
-	loop, err := agentFromTree(tree)
+func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath string, provider llm.Provider) (frontend.Runtime, error) {
+	loop, err := agentFromTree(plugins)
 	if err != nil {
 		return frontend.Runtime{}, err
 	}
@@ -432,30 +439,26 @@ func buildRuntime(tree *config.Tree, toolRegistry *tools.Registry, roots *worksp
 		Agent:       loop,
 		Provider:    provider,
 		Tools:       toolRegistry,
-		Plugins:     tree.Names(),
+		Plugins:     plugins.Mounted(),
 		Model:       model,
 		ConfigPath:  configPath,
 		SessionsDir: sessionsDir(),
 		Workspace:   roots,
 		Guard:       guardRules,
 		Settings: settings.New(
-			model, roots, guardRules, tree.Names(), plugin.Names(),
+			model, roots, guardRules, plugins.Mounted(), plugin.Names(),
 			configPath, sessionsDir(),
 		),
 	}, nil
 }
 
-// modelProvider pulls the model adapter out of the mounted tree. If the tree
-// has no adapter, it says so plainly.
-// agentFromTree pulls the agent loop out of the mounted tree.
-func agentFromTree(tree *config.Tree) (agent.Agent, error) {
-	p, ok := tree.Get("agent_loop")
+// agentFromTree asks the tree for whatever can drive a task, rather than for a
+// plugin by name. Which plugin that turns out to be is the config file's
+// business, not this program's.
+func agentFromTree(plugins plugin.Plugins) (agent.Agent, error) {
+	a, ok := plugin.Find[agent.Agent](plugins)
 	if !ok {
-		return nil, fmt.Errorf("no agent loop mounted: add 'agent_loop' to %s", config.DefaultPath)
-	}
-	a, ok := p.(agent.Agent)
-	if !ok {
-		return nil, fmt.Errorf("mounted agent_loop plugin is not an agent")
+		return nil, fmt.Errorf("no agent loop mounted: nothing in the tree can drive a task — add one to %s", config.DefaultPath)
 	}
 	return a, nil
 }
