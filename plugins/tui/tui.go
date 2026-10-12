@@ -161,7 +161,7 @@ type ui struct {
 
 func (u *ui) Run(_ context.Context, rt frontend.Runtime) error {
 	u.rt = rt
-	u.store = session.NewStore(rt.SessionsDir)
+	u.store = rt.Sessions
 
 	u.spin = spinner.New()
 	u.spin.Spinner = spinner.Dot

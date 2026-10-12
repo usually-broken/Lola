@@ -186,6 +186,7 @@ plugins:
   - standard
   - greet
   - openai
+  - sessions
   - agent_loop
   - read_file
   - write_file
@@ -201,6 +202,11 @@ whatever it gets. So a plugin can be replaced, or a new one written, without
 touching the program, and one plugin can find another without either knowing the
 other's name. The one name that comes from code is a frontend, because which
 interface to run is a person's decision rather than the program's.
+
+A couple of the plugins are there to be found rather than used directly.
+`sessions` owns the folder sessions live in and hands out the store; the loop and
+both frontends ask the tree for it, which is how one plugin comes to be using
+another. Unmount it and nothing is saved, which is what a config without it says.
 
 A running harness can also be changed without touching the file: the page's
 plugins screen mounts and unmounts a plugin while it runs. That affects the run

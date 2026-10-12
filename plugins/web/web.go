@@ -131,7 +131,7 @@ type event struct {
 // Run serves the interface until the context is cancelled.
 func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	u.rt = rt
-	u.store = session.NewStore(rt.SessionsDir)
+	u.store = rt.Sessions
 	u.clients = make(map[chan event]struct{})
 	u.pending = make(map[string]chan guard.Approval)
 	u.registerCommands()
