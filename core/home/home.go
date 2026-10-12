@@ -1,9 +1,9 @@
 // Package home resolves the Lola home directory and the paths inside it.
 //
-// Everything Lola needs at runtime lives under one folder — the binary, the
-// config, and the sessions — the same way ~/.dsh and ~/.hermes keep their own
-// state together. That folder is ~/.lola by default, or wherever LOLA_HOME
-// points.
+// Everything Lola needs at runtime lives under one folder: the binary, the
+// config, and the sessions, so there is one place to look, one place to back up
+// and one place to delete. That folder is ~/.lola by default, or wherever
+// LOLA_HOME points.
 package home
 
 import (
