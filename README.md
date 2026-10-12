@@ -12,6 +12,23 @@ the entry point that starts the binary. Something has to be the bottom, and this
 is where the line is drawn: a small framework underneath, everything above it
 pluggable.
 
+## Where the shape came from
+
+The idea this is built on — that everything in the tree is a plugin, right down
+to the agent loop, and that an interface is a frame with named places in it —
+comes from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness),
+a TypeScript harness built on Cordis. The interface's proportions are its
+proportions as well: the width of the sidebar and where it clamps, the rail it
+folds to below a certain size, the width of the middle column.
+
+The code is ours. This is Go, written from scratch, and only the shape is
+shared: the tree is loaded from a config file rather than patched while it runs,
+modes and tools are mounted as plugins in exactly the way the agent loop is, and
+there is rather less of everything.
+
+Whoever worked that shape out first did a good job of it. Worth saying so out
+loud rather than leaving it to be noticed.
+
 ## What it is
 
 Lola takes a task, sends it to a model, runs whatever tools the model asks for,
