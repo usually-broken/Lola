@@ -8,9 +8,9 @@ config file. You extend Lola by adding a plugin beside the others, and every
 registration winds back when its plugin unloads.
 
 What is not a plugin is the root: the factory registry that mounts plugins, and
-the entry point that starts the binary. Something has to be the bottom. That is
-the same shape as the harness this one is modelled on — a plugin framework
-underneath, everything above it pluggable.
+the entry point that starts the binary. Something has to be the bottom, and this
+is where the line is drawn: a small framework underneath, everything above it
+pluggable.
 
 ## What it is
 
