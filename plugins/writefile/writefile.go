@@ -73,22 +73,28 @@ func (p *Plugin) Run(_ context.Context, raw json.RawMessage) (string, error) {
 		return "", fmt.Errorf("write_file: path is required")
 	}
 
+	// What is written must be what was judged. A relative path is resolved
+	// against the workspace here, so a call cannot be checked inside the
+	// workspace and then written outside it.
+	target := a.Path
 	if p.workspace != nil {
-		if err := p.workspace.Check(a.Path); err != nil {
+		resolved, err := p.workspace.Resolve(a.Path)
+		if err != nil {
 			return "", fmt.Errorf("write_file: %w", err)
 		}
+		target = resolved
 	}
 
-	if dir := filepath.Dir(a.Path); dir != "" && dir != "." {
+	if dir := filepath.Dir(target); dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", fmt.Errorf("write_file: create parent directory: %w", err)
 		}
 	}
-	if err := os.WriteFile(a.Path, []byte(a.Content), 0o644); err != nil {
+	if err := os.WriteFile(target, []byte(a.Content), 0o644); err != nil {
 		return "", fmt.Errorf("write_file: %w", err)
 	}
 
-	return fmt.Sprintf("wrote %d bytes to %s", len(a.Content), a.Path), nil
+	return fmt.Sprintf("wrote %d bytes to %s", len(a.Content), target), nil
 }
 
 var _ tools.Tool = (*Plugin)(nil)

@@ -140,3 +140,63 @@ func TestALeadingSeparatorMeansSomewhereElse(t *testing.T) {
 		t.Fatal("/etc/passwd was allowed: a leading slash must never read as relative")
 	}
 }
+
+// What a tool is told to open must be the file that was judged. With a file of
+// the same name sitting next to the process, resolving against the process
+// instead of the workspace would open the wrong one — which is precisely how the
+// file tools came to read files outside the workspace.
+func TestResolveGivesTheFileInsideTheWorkspace(t *testing.T) {
+	root := t.TempDir()
+	elsewhere := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(root, "same.txt"), []byte("inside"), 0o644); err != nil {
+		t.Fatalf("could not set up: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(elsewhere, "same.txt"), []byte("outside"), 0o644); err != nil {
+		t.Fatalf("could not set up: %v", err)
+	}
+
+	was, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("could not read the working directory: %v", err)
+	}
+	if err := os.Chdir(elsewhere); err != nil {
+		t.Fatalf("could not move: %v", err)
+	}
+	defer os.Chdir(was)
+
+	r := MustNew(root)
+	got, err := r.Resolve("same.txt")
+	if err != nil {
+		t.Fatalf("a relative path was refused: %v", err)
+	}
+
+	want := filepath.Join(r.Dirs()[0], "same.txt")
+	if got != want {
+		t.Fatalf("resolved to %s, want %s — the file judged is the file that must be opened", got, want)
+	}
+
+	data, err := os.ReadFile(got)
+	if err != nil {
+		t.Fatalf("could not read what was resolved: %v", err)
+	}
+	if string(data) != "inside" {
+		t.Fatalf("opened the file next to the process: %q", data)
+	}
+}
+
+// Resolving refuses everything the check refuses, or the two would disagree.
+func TestResolveRefusesWhatIsOutside(t *testing.T) {
+	r := MustNew(t.TempDir())
+
+	for _, path := range []string{
+		filepath.Join(t.TempDir(), "x.txt"),
+		"/etc/passwd",
+		"../out.txt",
+		"nested/../../out.txt",
+	} {
+		if _, err := r.Resolve(path); err == nil {
+			t.Errorf("%s resolved, but it is outside the workspace", path)
+		}
+	}
+}
