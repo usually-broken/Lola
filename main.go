@@ -13,6 +13,7 @@ import (
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/commands"
+	"github.com/usually-broken/lola/core/contributions"
 	"github.com/usually-broken/lola/core/frontend"
 	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/home"
@@ -142,10 +143,11 @@ func main() {
 	// the harness is made of and toggle it. The control needs the tree and the
 	// tree needs the control, so it is filled in straight after the build.
 	deps := plugin.Deps{
-		Tools:     toolRegistry,
-		Workspace: roots,
-		Commands:  commandRegistry,
-		Panes:     panes.New(),
+		Tools:         toolRegistry,
+		Workspace:     roots,
+		Commands:      commandRegistry,
+		Panes:         panes.New(),
+		Contributions: contributions.New(),
 	}
 	control := &treeControl{deps: deps}
 	deps.Plugins = control

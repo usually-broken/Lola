@@ -41,18 +41,19 @@ const DefaultAddr = "127.0.0.1:8765"
 
 func init() {
 	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, modes: d.Modes, ui: &ui{}}, nil
+		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, modes: d.Modes, contributions: d.Contributions, ui: &ui{}}, nil
 	})
 }
 
 // Plugin serves the harness as a web page.
 type Plugin struct {
-	addr     string
-	commands *commands.Registry
-	tree     plugin.Plugins
-	panes    plugin.Panes
-	modes    plugin.Modes
-	ui       *ui
+	addr          string
+	commands      *commands.Registry
+	tree          plugin.Plugins
+	panes         plugin.Panes
+	modes         plugin.Modes
+	contributions plugin.Contributions
+	ui            *ui
 }
 
 // Name identifies this plugin.
@@ -96,18 +97,22 @@ func (p *Plugin) theUI() *ui {
 	if p.ui.modes == nil {
 		p.ui.modes = p.modes
 	}
+	if p.ui.contributions == nil {
+		p.ui.contributions = p.contributions
+	}
 	return p.ui
 }
 
 // ui is the browser frontend itself.
 type ui struct {
-	addr     string
-	rt       frontend.Runtime
-	store    *session.Store
-	commands *commands.Registry
-	tree     plugin.Plugins
-	panes    plugin.Panes
-	modes    plugin.Modes
+	addr          string
+	rt            frontend.Runtime
+	store         *session.Store
+	commands      *commands.Registry
+	tree          plugin.Plugins
+	panes         plugin.Panes
+	modes         plugin.Modes
+	contributions plugin.Contributions
 
 	mu      sync.Mutex
 	clients map[chan event]struct{}
@@ -145,6 +150,7 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/command", u.command)
 	mux.HandleFunc("/api/plugins", u.pluginsGet)
 	mux.HandleFunc("/api/panes", u.panesGet)
+	mux.HandleFunc("/api/contributions", u.contributionsGet)
 	mux.HandleFunc("/api/modes", u.modesGet)
 	mux.HandleFunc("/api/modes/set", u.modesSet)
 	mux.HandleFunc("/api/providers", u.providersGet)
@@ -556,6 +562,18 @@ func (u *ui) panesGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(u.panes.All())
+}
+
+// contributionsGet lists what plugins have offered the page: chips, toggles,
+// selectors, panels. Each kind is drawn by the page in its own way, and a place
+// the page does not know is simply not drawn.
+func (u *ui) contributionsGet(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if u.contributions == nil {
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+	_ = json.NewEncoder(w).Encode(u.contributions.All())
 }
 
 // --- the plugin tree -------------------------------------------------------

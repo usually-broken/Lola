@@ -506,8 +506,29 @@ main.conversation.is-empty .hero { flex: 0 0 auto; margin-bottom: 10px; }
 
 .chip select:disabled { cursor: default; }
 
+/* A selector offered by a plugin, drawn as a chip. It is a select, so the
+   browser's own box is turned off and the chip's border does the work — the
+   same treatment as the selector inside the page's own chips. */
+select.chip {
+  display: inline-flex;
+  align-items: center;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 5px 9px;
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+select.chip:hover { color: var(--ink); background: var(--panel); border-color: var(--line); }
+
 /* An id beats the browser's own [hidden] rule, so it has to be said again. */
-#modePick[hidden], #providerPick[hidden] { display: none; }
+#providerPick[hidden] { display: none; }
 #providerCv[hidden] { display: none; }
 
 #modeChip.mode-ask { color: #8a5b00; }
@@ -958,22 +979,25 @@ button:disabled { opacity: 0.5; cursor: default; }
           <span class="cv"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span>
         </label>
 
-        <button type="button" id="modePick" class="chip" title="What the harness is: switching it changes the tools the agent has">
-          <span class="ic"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.9 13 4.4v7.2L8 14.1 3 11.6V4.4z"/><path d="M8 8.1v6"/><path d="M3 4.4 8 6.9l5-2.5"/></svg></span>
-          <span id="modeName">mode</span>
-          <span class="cv"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span>
-        </button>
-
+        <!-- The mode selector used to live here. It now comes from the modechip
+             plugin, through the contribution seam, and lands in the place
+             further down this row. The page no longer knows what a mode is. -->
         <button type="button" id="providerPick" class="chip" title="Where model calls go">
           <span class="ic"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.6 4.4h10.8v7.2H2.6z"/><path d="M2.6 6.8h10.8"/><path d="M5 9.4h3.2"/></svg></span>
           <span id="providerName">local</span>
           <span class="cv" id="providerCv"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></span>
         </button>
+
+        <!-- Where plugins put their own chips. The page draws whatever it is
+             handed, in the order it was offered. -->
+        <span data-place="above-composer"></span>
       </div>
 
       <form id="composer">
         <textarea id="input" rows="1" placeholder="Fire away…" autofocus></textarea>
         <div class="tools">
+          <!-- Where plugins put their own controls, inside the card. -->
+          <span data-place="composer-tools"></span>
           <button type="button" id="modeChip" class="chip" title="What has to be approved before it runs">
             <span class="ic"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.7 13 3.5v4.2c0 3-2.1 5.3-5 6.6-2.9-1.3-5-3.6-5-6.6V3.5z"/></svg></span>
             <span id="modeText">workspace</span>
@@ -1240,7 +1264,7 @@ stream.onmessage = (e) => {
     case 'error':    add('msg err', ev.text); break;
     case 'busy':     setBusy(ev.busy); break;
     case 'command':  add('cmd', ev.text); break;
-    case 'modes':    loadModes(); break;
+    case 'modes':    loadContributions(); break;
     case 'providers': loadProviders(); break;
     case 'state':    loadState(); break;
     case 'plugins':  loadPanes(); break;
@@ -1745,43 +1769,98 @@ function wireProviderAdd() {
 
 wireProviderAdd();
 
-// The mode: what the harness *is*, rather than what it may do. Switching it
-// mounts one bundle of capability and unmounts the other, so the tools the
-// agent has change underneath while the page stays where it is.
-async function loadModes() {
-  const chip = document.getElementById('modePick');
-  const label = document.getElementById('modeName');
-  if (!chip || !label) return;
-
+// What plugins have offered the page. A contribution says where it wants to
+// live and what it is, and the page decides how each kind is drawn: a chip is a
+// chip, a toggle is a switch, a selector is a dropdown. A kind the page does not
+// know is left out rather than guessed at, and a place it does not know is
+// simply not drawn anywhere.
+async function loadContributions() {
   let list = [];
   try {
-    list = await (await fetch('/api/modes')).json();
+    list = await (await fetch('/api/contributions')).json();
   } catch {
     list = [];
   }
 
-  if (!list || !list.length) {
-    chip.hidden = true;
-    return;
+  for (const host of document.querySelectorAll('[data-place]')) {
+    // Clear only what was drawn from contributions, so the page's own controls
+    // in the same place are left alone.
+    for (const old of host.querySelectorAll('[data-contribution]')) old.remove();
+
+    for (const c of list) {
+      if (c.place !== host.dataset.place) continue;
+      const el = drawContribution(c);
+      if (el) host.appendChild(el);
+    }
   }
-  chip.hidden = false;
+}
 
-  const current = list.find((m) => m.current) || list[0];
-  label.textContent = current.name;
-  chip.title = current.summary || 'Which mode the harness is in';
+// One contribution, drawn as the kind it says it is.
+function drawContribution(c) {
+  if (c.kind === 'chip') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.dataset.contribution = c.name;
+    b.textContent = c.value ? c.label + ' ' + c.value : c.label;
+    if (c.action) {
+      b.addEventListener('click', () => changeContribution(c, b.dataset.value || ''));
+    }
+    return b;
+  }
 
-  chip.onclick = async () => {
-    const at = list.findIndex((m) => m.name === current.name);
-    const next = list[(at + 1) % list.length];
+  if (c.kind === 'text') {
+    const s = document.createElement('span');
+    s.className = 'chip';
+    s.dataset.contribution = c.name;
+    s.textContent = c.value ? c.label + ' ' + c.value : c.label;
+    return s;
+  }
 
-    const res = await fetch('/api/modes/set', {
+  if (c.kind === 'toggle') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.dataset.contribution = c.name;
+    b.dataset.value = c.value === 'on' ? 'off' : 'on';
+    b.textContent = c.label + (c.value === 'on' ? ' on' : ' off');
+    if (c.action) b.addEventListener('click', () => changeContribution(c, b.dataset.value));
+    return b;
+  }
+
+  if (c.kind === 'select') {
+    const s = document.createElement('select');
+    s.className = 'chip';
+    s.dataset.contribution = c.name;
+    for (const option of c.options || []) {
+      const o = document.createElement('option');
+      o.value = option;
+      o.textContent = option;
+      if (option === c.value) o.selected = true;
+      s.appendChild(o);
+    }
+    if (c.action) s.addEventListener('change', () => changeContribution(c, s.value));
+    return s;
+  }
+
+  // A kind this page cannot draw. Left out on purpose rather than invented.
+  return null;
+}
+
+// Tell the plugin that offered it. The reply is the plugin's business; the page
+// just asks for the list again so it shows what actually happened.
+async function changeContribution(c, value) {
+  try {
+    const res = await fetch(c.action, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: next.name }),
+      body: JSON.stringify({ name: c.name, value: value }),
     });
     if (!res.ok) add('msg err', await res.text());
-    loadModes();
-  };
+  } catch (e) {
+    add('msg err', 'could not reach ' + c.action);
+  }
+  loadContributions();
 }
 
 // Where model calls go. Switching takes effect on the next call rather than the
@@ -1979,8 +2058,8 @@ loadSessions();
 loadPanes();
 loadModelPicker();
 loadComposer();
-loadModes();
 loadProviders();
+loadContributions();
 
 // Sending.
 form.addEventListener('submit', async (e) => {

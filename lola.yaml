@@ -20,6 +20,9 @@ plugins:
   - read_file
   - write_file
   - run_shell
+  # modechip puts the mode selector on the interface. It is a plugin like any
+  # other: adding another chip is adding another plugin.
+  - modechip
   - tui
   - web
 

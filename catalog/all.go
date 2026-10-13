@@ -16,6 +16,7 @@ import (
 	_ "github.com/usually-broken/lola/plugins/agentloop"
 	_ "github.com/usually-broken/lola/plugins/creator"
 	_ "github.com/usually-broken/lola/plugins/greet"
+	_ "github.com/usually-broken/lola/plugins/modechip"
 	_ "github.com/usually-broken/lola/plugins/openai"
 	_ "github.com/usually-broken/lola/plugins/readfile"
 	_ "github.com/usually-broken/lola/plugins/runshell"

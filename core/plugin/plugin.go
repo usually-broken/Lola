@@ -45,6 +45,10 @@ type Deps struct {
 	// interface is not accepting them, which is the default.
 	Panes Panes
 
+	// Contributions is where a plugin offers things to the interface — a chip,
+	// a toggle, a selector, a panel. Nil means nothing is collecting them.
+	Contributions Contributions
+
 	// Modes is which bundle of capability the harness is running with, and how
 	// to switch. Nil means nothing is offering a choice, which is the default.
 	Modes Modes
