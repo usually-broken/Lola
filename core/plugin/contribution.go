@@ -38,9 +38,19 @@ type Contribution struct {
 	// Options are the choices, for a selector.
 	Options []string `json:"options,omitempty"`
 
-	// Action is the endpoint a frontend posts a change to, when the thing can
-	// be changed. Empty means it is there to be read, not touched.
-	Action string `json:"action,omitempty"`
+	// Changeable says whether a frontend can change it. It is filled in here by
+	// the registry, from whether the offering plugin gave it something to
+	// change with, so a frontend can draw a control that can be pressed or a
+	// label that cannot without asking and finding out.
+	Changeable bool `json:"changeable,omitempty"`
+
+	// Set, if set, applies a change to this contribution's value, with whatever
+	// the person chose. A frontend that can change it calls this.
+	//
+	// It is Go-side only and never travels: the seam carries behaviour rather
+	// than an address, so a plugin offering a control knows nothing about the
+	// interface drawing it, and no plugin has to name another plugin's route.
+	Set func(value string) error `json:"-"`
 
 	// Current, if set, is asked for the value and the choices each time the
 	// list is read, so an interface shows what is true now rather than what was

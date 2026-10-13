@@ -97,6 +97,28 @@ func TestTheReaderNeverTravels(t *testing.T) {
 	}
 }
 
+// Whether a thing can be changed is said, not guessed at: a frontend is told,
+// so it can draw a control that can be pressed or a label that cannot.
+func TestBeingChangeableIsSaidOutLoud(t *testing.T) {
+	r := New()
+	r.Add(plugin.Contribution{Place: "above-composer", Kind: plugin.KindText, Name: "readonly", Label: "Read only"})
+	r.Add(plugin.Contribution{
+		Place: "above-composer",
+		Kind:  plugin.KindToggle,
+		Name:  "switch",
+		Label: "Switch",
+		Set:   func(value string) error { return nil },
+	})
+
+	got := r.All()
+	if got[0].Changeable {
+		t.Errorf("%q is offered to be read, but is reported as changeable", got[0].Name)
+	}
+	if !got[1].Changeable {
+		t.Errorf("%q has something to change with, but is not reported as changeable", got[1].Name)
+	}
+}
+
 // A kind the page does not know still travels. Leaving it out here would hide
 // a plugin's work from every frontend at once, which is worse than a frontend
 // deciding for itself that it cannot draw it.
