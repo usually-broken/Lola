@@ -1,0 +1,70 @@
+package plugin
+
+// Contribution is something a plugin wants to appear on an interface.
+//
+// It is described rather than drawn, for the same reason a pane is: a browser
+// renders a switch one way and a terminal renders it another, and neither of
+// them needs to know what the other does. What a plugin says is "I am a
+// selector, here is my label, here are my choices, here is where I want to
+// live" — and the frontend decides how that looks.
+//
+// The kinds are deliberately few and ordinary. A new kind is a small addition
+// here and a case in each frontend, not a new concept.
+type Contribution struct {
+	// Place is where it goes — "above-composer", "composer-tools", "settings".
+	// Places belong to the frontend: it knows which ones exist and where they
+	// are, and a contribution naming one it does not know is not rendered.
+	Place string `json:"place"`
+
+	// Kind is what it is: "chip", "toggle", "select", "text", or "panel".
+	Kind string `json:"kind"`
+
+	// Name identifies this contribution, so a frontend can tell two of them
+	// apart and so a change can be sent back for the right one.
+	Name string `json:"name"`
+
+	// Label is what a person reads.
+	Label string `json:"label"`
+
+	// Value is what it currently says or is set to.
+	Value string `json:"value,omitempty"`
+
+	// Options are the choices, for a selector.
+	Options []string `json:"options,omitempty"`
+
+	// Action is the endpoint a frontend posts a change to, when the thing can
+	// be changed. Empty means it is there to be read, not touched.
+	Action string `json:"action,omitempty"`
+
+	// Current, if set, is asked for the value and the choices each time the
+	// list is read, so an interface shows what is true now rather than what was
+	// true when the plugin mounted. A mode that has just been switched should
+	// not still be displaying the old one.
+	//
+	// It is Go-side only and never travels: the registry fills Value and
+	// Options from it before anything is written out.
+	Current func() (value string, options []string) `json:"-"`
+}
+
+// The kinds, named so that a typo is a compile error in the offering plugin
+// rather than a contribution that quietly never appears.
+const (
+	KindChip   = "chip"
+	KindToggle = "toggle"
+	KindSelect = "select"
+	KindText   = "text"
+	KindPanel  = "panel"
+)
+
+// Contributions is where plugins offer things to the interface.
+//
+// One interface on Deps, like the rest: whatever draws the frontend depends on
+// the shape, not on the package holding the list.
+type Contributions interface {
+	// Add offers a contribution. Called by a plugin during its setup.
+	Add(c Contribution)
+
+	// All lists what has been offered, in the order it was offered, which for
+	// plugins is mount order.
+	All() []Contribution
+}
