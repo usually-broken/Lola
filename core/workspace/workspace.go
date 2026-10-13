@@ -93,6 +93,14 @@ func (r *Roots) Set(dirs ...string) error {
 // belongs to. A path equal to a root is allowed (you may work on the folder
 // itself). Symlinks are resolved before the check, so a link cannot be used to
 // slip outside.
+//
+// A relative path is resolved against the first root rather than against the
+// directory the harness happens to have been started in. The workspace is where
+// an agent's world starts, so "notes.txt" means <workspace>/notes.txt — and it
+// means that whether the harness was launched from the workspace, from its own
+// source tree, or from anywhere else. Resolving against the process instead made
+// every relative path depend on how the program was started, which is not
+// something an agent can see or reason about.
 func (r *Roots) Allow(path string) (string, bool) {
 	r.mu.RLock()
 	dirs := append([]string(nil), r.dirs...)
@@ -101,8 +109,11 @@ func (r *Roots) Allow(path string) (string, bool) {
 	if len(dirs) == 0 {
 		return "", false
 	}
+	if strings.TrimSpace(path) == "" {
+		return "", false
+	}
 
-	target, err := realPath(path)
+	target, err := realPath(anchor(path, dirs[0]))
 	if err != nil {
 		return "", false
 	}
@@ -113,6 +124,16 @@ func (r *Roots) Allow(path string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// anchor resolves a relative path against root. An absolute path is left alone:
+// naming a place outright is the caller's business, and the roots still decide
+// whether it may be touched.
+func anchor(path, root string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(root, path)
 }
 
 // Check returns an error naming the roots when path is not allowed. Tools call
