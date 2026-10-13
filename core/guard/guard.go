@@ -83,6 +83,14 @@ func (m Mode) Valid() bool {
 	return false
 }
 
+// Modes lists the modes in the order they loosen: writes inside the workspace
+// without being asked, every write and command approved first, then nothing
+// asked at all.
+//
+// A settings screen offering the choice reads the list from here rather than
+// keeping its own copy, which goes stale the moment a mode is added.
+func Modes() []Mode { return []Mode{ModeWorkspace, ModeAsk, ModeOpen} }
+
 // ParseMode reads a mode from a string. An unknown name is an error rather than
 // a silent fallback, so a typo cannot quietly loosen the guard.
 func ParseMode(s string) (Mode, error) {
