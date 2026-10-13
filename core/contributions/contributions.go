@@ -47,6 +47,7 @@ func (r *Registry) All() []plugin.Contribution {
 			c.Value = value
 			c.Options = options
 		}
+		c.Changeable = c.Set != nil
 		out = append(out, c)
 	}
 	return out

@@ -56,9 +56,9 @@ func (p *Plugin) Setup() (func() error, error) {
 			return p.modes.Current().Name, names
 		},
 
-		// The mode switch endpoint, which lives with the interface for now.
-		// When plugins can offer routes of their own, this becomes one.
-		Action: "/api/modes/set",
+		// The change comes through the seam rather than through an address, so
+		// this plugin knows nothing about the interface drawing the selector.
+		Set: func(value string) error { return p.modes.Set(value) },
 	})
 
 	return func() error { return nil }, nil

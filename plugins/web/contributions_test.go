@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -31,7 +32,7 @@ func TestThePageIsToldWhatPluginsOffered(t *testing.T) {
 		Label:   "Mode",
 		Value:   "standard",
 		Options: []string{"standard", "creator"},
-		Action:  "/api/modes/set",
+		Set:     func(value string) error { return nil },
 	})
 
 	u := &ui{contributions: seam}
@@ -144,5 +145,97 @@ func TestEveryPlaceHasSomewhereInThePage(t *testing.T) {
 		if !strings.Contains(string(page), marker) {
 			t.Errorf("the interface claims place %q but the page has no %s", place, marker)
 		}
+	}
+}
+
+// A change goes through the seam: the page names the contribution, the plugin
+// that offered it applies the change. Nothing in the page knows what a mode is,
+// or where a mode is set.
+func TestAChangeGoesThroughTheSeam(t *testing.T) {
+	applied := ""
+
+	seam := &offered{}
+	seam.Add(plugin.Contribution{
+		Place: "above-composer",
+		Kind:  plugin.KindSelect,
+		Name:  "mode",
+		Label: "Mode",
+		Set:   func(value string) error { applied = value; return nil },
+	})
+
+	u := &ui{contributions: seam}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/contribution/set",
+		strings.NewReader(`{"name":"mode","value":"creator"}`))
+	u.contributionSet(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("got status %d, want 202: %s", rec.Code, rec.Body.String())
+	}
+	if applied != "creator" {
+		t.Fatalf("the plugin was given %q, want creator", applied)
+	}
+}
+
+// What the plugin says about a refused change reaches whoever asked. A plugin
+// refusing something is an ordinary answer, not a crash.
+func TestAChangeThePluginRefusesIsPassedBack(t *testing.T) {
+	seam := &offered{}
+	seam.Add(plugin.Contribution{
+		Place: "above-composer",
+		Kind:  plugin.KindSelect,
+		Name:  "mode",
+		Label: "Mode",
+		Set:   func(value string) error { return errors.New("mode: no such mode " + value) },
+	})
+
+	u := &ui{contributions: seam}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/contribution/set",
+		strings.NewReader(`{"name":"mode","value":"nonsense"}`))
+	u.contributionSet(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("got status %d, want 500", rec.Code)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "no such mode") {
+		t.Fatalf("the plugin's reason did not reach the caller: %q", body)
+	}
+}
+
+// Something offered to be read but not touched cannot be changed, and saying so
+// is better than appearing to try.
+func TestAReadOnlyContributionCannotBeChanged(t *testing.T) {
+	seam := &offered{}
+	seam.Add(plugin.Contribution{Place: "above-composer", Kind: plugin.KindText, Name: "ttft", Label: "TTFT"})
+
+	u := &ui{contributions: seam}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/contribution/set",
+		strings.NewReader(`{"name":"ttft","value":"anything"}`))
+	u.contributionSet(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("got status %d, want 400", rec.Code)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "cannot be changed") {
+		t.Fatalf("got %q, want it to say it cannot be changed", body)
+	}
+}
+
+// A name nobody offered is a bad request, because it asked for something that
+// is not there.
+func TestAChangeToSomethingNotOfferedIsRefused(t *testing.T) {
+	u := &ui{contributions: &offered{}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/contribution/set",
+		strings.NewReader(`{"name":"invented","value":"x"}`))
+	u.contributionSet(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("got status %d, want 400", rec.Code)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "invented") {
+		t.Fatalf("the refusal does not name what was asked for: %q", body)
 	}
 }

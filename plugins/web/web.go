@@ -155,6 +155,7 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/plugins", u.pluginsGet)
 	mux.HandleFunc("/api/panes", u.panesGet)
 	mux.HandleFunc("/api/contributions", u.contributionsGet)
+	mux.HandleFunc("/api/contribution/set", u.contributionSet)
 	mux.HandleFunc("/api/modes", u.modesGet)
 	mux.HandleFunc("/api/modes/set", u.modesSet)
 	mux.HandleFunc("/api/providers", u.providersGet)
@@ -594,9 +595,58 @@ func (u *ui) contributionsGet(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(kept)
 }
 
+// contributionSet applies a change to a contribution whose value can change.
+//
+// The name is the contribution's own, and the first match wins: two plugins
+// offering the same name is a collision, and the one that loses is better off
+// being renamed than silently winning by mounting order.
+func (u *ui) contributionSet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if u.contributions == nil {
+		http.Error(w, "web: nothing is collecting contributions", http.StatusServiceUnavailable)
+		return
+	}
+
+	var req struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "web: bad request", http.StatusBadRequest)
+		return
+	}
+
+	for _, c := range u.contributions.All() {
+		if c.Name != req.Name {
+			continue
+		}
+		if c.Set == nil {
+			http.Error(w, "web: "+req.Name+" cannot be changed", http.StatusBadRequest)
+			return
+		}
+		if err := c.Set(req.Value); err != nil {
+			http.Error(w, "web: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		// The plugin has changed something, so whoever else is watching is
+		// told. What it changed is the plugin's business; this is only "ask
+		// again".
+		u.broadcast(event{Kind: "contributions"})
+		u.broadcast(event{Kind: "state"})
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	http.Error(w, "web: no contribution called "+req.Name, http.StatusBadRequest)
+}
+
 // places are the spots this interface can put a contribution in. Each one has
-// to have a marker in the page, and a test checks that it does, so this list
-// and the markers cannot drift apart.
+// a marker in the page, and a test checks that it does, so this list and the
+// markers cannot drift apart.
 var places = []string{"above-composer", "composer-tools"}
 
 // knowsPlace says whether this interface has somewhere to put a contribution.
