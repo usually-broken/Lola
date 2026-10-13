@@ -126,11 +126,16 @@ func (r *Roots) Allow(path string) (string, bool) {
 	return "", false
 }
 
-// anchor resolves a relative path against root. An absolute path is left alone:
-// naming a place outright is the caller's business, and the roots still decide
-// whether it may be touched.
+// anchor resolves a relative path against root. A path that names a place
+// outright is left alone: the roots still decide whether it may be touched.
+//
+// "Names a place outright" is not the same as filepath.IsAbs. On Windows a path
+// starting with a separator is rooted but not absolute — IsAbs("/etc/passwd") is
+// false there — so treating it as relative would join it onto the workspace and
+// allow it. A leading slash means somewhere else on every platform, and it must
+// keep meaning that.
 func anchor(path, root string) string {
-	if filepath.IsAbs(path) {
+	if filepath.IsAbs(path) || strings.HasPrefix(path, "/") || strings.HasPrefix(path, `\`) {
 		return path
 	}
 	return filepath.Join(root, path)

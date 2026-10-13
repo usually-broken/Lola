@@ -114,7 +114,9 @@ func TestAnEmptyPathIsRefused(t *testing.T) {
 }
 
 // The refusal still names where the agent may go, because that is the whole use
-// of the message.
+// of the message. Compared against the resolved root: on Windows a temp directory
+// can come back in the short 8.3 form while resolution returns the long one, so
+// the raw directory would never match.
 func TestARefusalNamesTheRoots(t *testing.T) {
 	root := t.TempDir()
 	r := MustNew(root)
@@ -123,7 +125,18 @@ func TestARefusalNamesTheRoots(t *testing.T) {
 	if err == nil {
 		t.Fatal("an outside path was not refused")
 	}
-	if !strings.Contains(err.Error(), root) {
+	if !strings.Contains(err.Error(), r.Dirs()[0]) {
 		t.Fatalf("the refusal does not name the workspace: %v", err)
+	}
+}
+
+// A path starting with a separator means somewhere else, not somewhere in the
+// workspace. On Windows a leading slash is rooted but not absolute, so reading it
+// as relative would pull /etc/passwd inside the workspace instead of refusing it.
+func TestALeadingSeparatorMeansSomewhereElse(t *testing.T) {
+	r := MustNew(t.TempDir())
+
+	if _, ok := r.Allow("/etc/passwd"); ok {
+		t.Fatal("/etc/passwd was allowed: a leading slash must never read as relative")
 	}
 }
