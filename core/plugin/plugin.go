@@ -49,6 +49,10 @@ type Deps struct {
 	// a toggle, a selector, a panel. Nil means nothing is collecting them.
 	Contributions Contributions
 
+	// Consent is how much the guard asks before it acts. Nil means nothing is
+	// offering a choice of it.
+	Consent Consent
+
 	// Modes is which bundle of capability the harness is running with, and how
 	// to switch. Nil means nothing is offering a choice, which is the default.
 	Modes Modes
@@ -107,6 +111,25 @@ type Mode struct {
 	// Separate from Name so a mode can be called something a person reads while
 	// its plugin is called something the tree reads.
 	Node string `json:"node"`
+}
+
+// Consent is how much the guard asks before it acts, as a plugin offering a
+// control for it needs it: the mode in force, the modes that can be chosen, and
+// how to change it.
+//
+// One interface on Deps, like the rest, so a plugin offering a control knows
+// nothing about the guard's rules, and the guard knows nothing about what is
+// drawing it.
+type Consent interface {
+	// Mode is the mode in force.
+	Mode() string
+
+	// Modes lists the modes that can be chosen, in the order they loosen.
+	Modes() []string
+
+	// SetMode changes it. A mode the guard does not know is refused rather than
+	// stored.
+	SetMode(name string) error
 }
 
 // Modes is which mode the harness is in, and how to change it.

@@ -47,6 +47,34 @@ type mountedTree interface {
 	UnmountOne(string) error
 }
 
+// consentOf adapts the guard's rules to the seam a plugin sees.
+//
+// It holds the live rules rather than a copy, so changing the mode here changes
+// what happens on the next tool call rather than the next restart.
+type consentOf struct{ rules *guard.Rules }
+
+// Mode is the mode in force.
+func (c consentOf) Mode() string { return string(c.rules.ModeOf()) }
+
+// Modes lists the modes that can be chosen, in the order they loosen.
+func (c consentOf) Modes() []string {
+	all := guard.Modes()
+	out := make([]string, 0, len(all))
+	for _, m := range all {
+		out = append(out, string(m))
+	}
+	return out
+}
+
+// SetMode changes it, refusing a mode the guard does not know.
+func (c consentOf) SetMode(name string) error {
+	m, err := guard.ParseMode(name)
+	if err != nil {
+		return err
+	}
+	return c.rules.SetMode(m)
+}
+
 // treeControl is the plugin tree, seen through the seam on Deps. It is what
 // lets an interface list the harness's parts and toggle them while it runs.
 type treeControl struct {
@@ -151,6 +179,11 @@ func main() {
 	}
 	control := &treeControl{deps: deps}
 	deps.Plugins = control
+
+	// The consent seam: how much the guard asks before it acts, offered to
+	// plugins so a control for it can come from one rather than from the
+	// interface. The rules are live, so a change takes effect on the next call.
+	deps.Consent = consentOf{rules: guardRules}
 
 	// The mode seam. It reads which mode is in force off the tree, so the config
 	// file decides where the harness starts and nothing here names a mode.
