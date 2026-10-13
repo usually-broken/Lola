@@ -1803,7 +1803,7 @@ function drawContribution(c) {
     b.className = 'chip';
     b.dataset.contribution = c.name;
     b.textContent = c.value ? c.label + ' ' + c.value : c.label;
-    if (c.action) {
+    if (c.changeable) {
       b.addEventListener('click', () => changeContribution(c, b.dataset.value || ''));
     }
     return b;
@@ -1824,7 +1824,7 @@ function drawContribution(c) {
     b.dataset.contribution = c.name;
     b.dataset.value = c.value === 'on' ? 'off' : 'on';
     b.textContent = c.label + (c.value === 'on' ? ' on' : ' off');
-    if (c.action) b.addEventListener('click', () => changeContribution(c, b.dataset.value));
+    if (c.changeable) b.addEventListener('click', () => changeContribution(c, b.dataset.value));
     return b;
   }
 
@@ -1839,7 +1839,13 @@ function drawContribution(c) {
       if (option === c.value) o.selected = true;
       s.appendChild(o);
     }
-    if (c.action) s.addEventListener('change', () => changeContribution(c, s.value));
+    if (c.changeable) {
+      s.addEventListener('change', () => changeContribution(c, s.value));
+    } else {
+      // A selector that cannot be changed still says what the value is; it just
+      // cannot be moved, so it is not offered as though it could be.
+      s.disabled = true;
+    }
     return s;
   }
 
@@ -1847,18 +1853,19 @@ function drawContribution(c) {
   return null;
 }
 
-// Tell the plugin that offered it. The reply is the plugin's business; the page
-// just asks for the list again so it shows what actually happened.
+// Tell the plugin that offered it, through the harness. The reply is the
+// plugin's business; the page just asks for the list again so it shows what
+// actually happened rather than what was asked for.
 async function changeContribution(c, value) {
   try {
-    const res = await fetch(c.action, {
+    const res = await fetch('/api/contribution/set', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: c.name, value: value }),
     });
     if (!res.ok) add('msg err', await res.text());
   } catch (e) {
-    add('msg err', 'could not reach ' + c.action);
+    add('msg err', 'could not reach the harness to change ' + c.name);
   }
   loadContributions();
 }
