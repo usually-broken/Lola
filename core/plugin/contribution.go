@@ -23,6 +23,12 @@ type Contribution struct {
 	// apart and so a change can be sent back for the right one.
 	Name string `json:"name"`
 
+	// Owner is the plugin that offered it, stamped by the harness on the way
+	// through rather than written here. A plugin naming itself is a plugin that
+	// can lie or forget, and the moment it matters is when something needs
+	// tracking down.
+	Owner string `json:"owner,omitempty"`
+
 	// Label is what a person reads.
 	Label string `json:"label"`
 
