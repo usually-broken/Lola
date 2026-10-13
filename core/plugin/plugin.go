@@ -206,6 +206,11 @@ func Register(name string, f Factory) {
 }
 
 // Build looks up a factory by name and builds the plugin.
+//
+// The deps it hands over are not quite the ones the tree holds. Anything a
+// plugin offers gets wrapped first, so that the harness knows which plugin
+// offered it — which is the difference between a control that never appears
+// being a mystery and being a line of output.
 func Build(name string, deps Deps) (core.Plugin, error) {
 	mu.RLock()
 	f, ok := factories[name]
@@ -214,6 +219,11 @@ func Build(name string, deps Deps) (core.Plugin, error) {
 	if !ok {
 		return nil, fmt.Errorf("plugin: unknown plugin %q (known: %v)", name, Names())
 	}
+
+	if deps.Contributions != nil {
+		deps.Contributions = &owned{name: name, next: deps.Contributions}
+	}
+
 	return f(deps)
 }
 

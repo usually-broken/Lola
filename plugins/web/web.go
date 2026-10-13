@@ -116,10 +116,14 @@ type ui struct {
 
 	mu      sync.Mutex
 	clients map[chan event]struct{}
-	pending map[string]chan guard.Approval
-	nextID  int
-	busy    bool
-	current string
+
+	// unplaced remembers what has already been complained about, so a missing
+	// place is said once rather than on every poll.
+	unplaced map[string]bool
+	pending  map[string]chan guard.Approval
+	nextID   int
+	busy     bool
+	current  string
 }
 
 // event is one thing sent to the browser over the stream.
@@ -573,7 +577,62 @@ func (u *ui) contributionsGet(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("[]"))
 		return
 	}
-	_ = json.NewEncoder(w).Encode(u.contributions.All())
+
+	// Only what this interface has somewhere to put. Anything else is dropped
+	// here rather than handed to the page, which would have nowhere to draw it
+	// and no way to say so. The page cannot report anything, so this is where
+	// the saying happens.
+	kept := make([]plugin.Contribution, 0)
+	for _, c := range u.contributions.All() {
+		if !knowsPlace(c.Place) {
+			u.reportUnplaced(c)
+			continue
+		}
+		kept = append(kept, c)
+	}
+
+	_ = json.NewEncoder(w).Encode(kept)
+}
+
+// places are the spots this interface can put a contribution in. Each one has
+// to have a marker in the page, and a test checks that it does, so this list
+// and the markers cannot drift apart.
+var places = []string{"above-composer", "composer-tools"}
+
+// knowsPlace says whether this interface has somewhere to put a contribution.
+func knowsPlace(place string) bool {
+	for _, p := range places {
+		if p == place {
+			return true
+		}
+	}
+	return false
+}
+
+// reportUnplaced says so, once per thing. A control that never appears is far
+// harder to track down than a line naming what asked for what, and complaining
+// on every read would fill the output with the same sentence while the page
+// polls.
+func (u *ui) reportUnplaced(c plugin.Contribution) {
+	key := c.Owner + ":" + c.Name + ":" + c.Place
+
+	u.mu.Lock()
+	if u.unplaced == nil {
+		u.unplaced = map[string]bool{}
+	}
+	alreadySaid := u.unplaced[key]
+	u.unplaced[key] = true
+	u.mu.Unlock()
+
+	if alreadySaid {
+		return
+	}
+
+	who := c.Owner
+	if who == "" {
+		who = "a plugin"
+	}
+	log.Printf("web: %s offered %q for place %q, which this interface does not have — not drawn", who, c.Name, c.Place)
 }
 
 // --- the plugin tree -------------------------------------------------------
