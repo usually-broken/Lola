@@ -141,16 +141,42 @@ func anchor(path, root string) string {
 	return filepath.Join(root, path)
 }
 
+// Resolve returns the path a tool should actually use, refusing anything outside
+// the roots. The returned path is absolute and symlink-free.
+//
+// A tool must open the path this returns, not the one it was handed. Checking one
+// path and opening another is exactly how a boundary gets a hole in it: with a
+// relative path, the check resolves against the workspace while an ordinary
+// os.Open resolves against the process's working directory, so a call could be
+// judged inside the workspace and then read a file outside it.
+func (r *Roots) Resolve(path string) (string, error) {
+	dirs := r.Dirs()
+	if len(dirs) == 0 {
+		return "", r.refusal(path)
+	}
+	if _, ok := r.Allow(path); !ok {
+		return "", r.refusal(path)
+	}
+	return realPath(anchor(path, dirs[0]))
+}
+
 // Check returns an error naming the roots when path is not allowed. Tools call
 // it and return the error to the model, which is how a refused write reads.
 func (r *Roots) Check(path string) error {
 	if _, ok := r.Allow(path); ok {
 		return nil
 	}
-	if len(r.dirs) == 0 {
+	return r.refusal(path)
+}
+
+// refusal says why a path cannot be touched, naming the roots so the message is
+// usable for whoever has to fix it.
+func (r *Roots) refusal(path string) error {
+	dirs := r.Dirs()
+	if len(dirs) == 0 {
 		return fmt.Errorf("workspace: no workspace is configured, so %q cannot be touched", path)
 	}
-	return fmt.Errorf("workspace: %q is outside the workspace (%s)", path, strings.Join(r.dirs, ", "))
+	return fmt.Errorf("workspace: %q is outside the workspace (%s)", path, strings.Join(dirs, ", "))
 }
 
 // within reports whether target is root or inside root.

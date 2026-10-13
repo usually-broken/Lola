@@ -72,13 +72,19 @@ func (p *Plugin) Run(_ context.Context, raw json.RawMessage) (string, error) {
 		return "", fmt.Errorf("read_file: path is required")
 	}
 
+	// What is opened must be what was judged. A relative path is resolved
+	// against the workspace here, so a call cannot be checked inside the
+	// workspace and then read a file outside it.
+	target := a.Path
 	if p.workspace != nil {
-		if err := p.workspace.Check(a.Path); err != nil {
+		resolved, err := p.workspace.Resolve(a.Path)
+		if err != nil {
 			return "", fmt.Errorf("read_file: %w", err)
 		}
+		target = resolved
 	}
 
-	data, err := os.ReadFile(a.Path)
+	data, err := os.ReadFile(target)
 	if err != nil {
 		return "", fmt.Errorf("read_file: %w", err)
 	}
