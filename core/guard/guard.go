@@ -489,7 +489,7 @@ func (g *Gate) Check(ctx context.Context, toolName string, args json.RawMessage)
 	// it is not put to them again — the model is told the answer stands, which
 	// is the only way it learns not to keep knocking.
 	if g.alreadyDeclined(request) {
-		reason := fmt.Sprintf("%s was declined already. Do not ask again: the same request will get the same answer. Say what you need instead.", request)
+		reason := fmt.Sprintf("%s was declined by the person you asked a moment ago. Do not repeat it — ask for something else if you need to.", request)
 		g.report(toolName, decision, reason)
 		return false, reason
 	}
@@ -507,7 +507,11 @@ func (g *Gate) Check(ctx context.Context, toolName string, args json.RawMessage)
 		return true, ""
 	case Denied:
 		g.noteDeclined(request)
-		reason := fmt.Sprintf("%s was declined. Do not ask again: the same request will get the same answer. Say what you need instead.", request)
+		// It has to be clear that a person said no, and not that the harness is
+		// broken or the tool is unavailable. A model that reads a refusal as a
+		// wall stops asking and gives up in front of somebody who could have
+		// approved something else a second later.
+		reason := fmt.Sprintf("%s was declined by the person you asked — that is a no to this request, not the environment. Do not repeat it; ask for something else if you need to.", request)
 		g.report(toolName, decision, reason)
 		return false, reason
 	default: // Unavailable
