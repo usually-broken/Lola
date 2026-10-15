@@ -40,8 +40,17 @@ func TestADeclineIsNotAskedTwice(t *testing.T) {
 	if !strings.Contains(reason, "declined") {
 		t.Fatalf("the refusal does not say it was declined: %q", reason)
 	}
-	if !strings.Contains(reason, "Do not ask again") {
-		t.Fatalf("the refusal does not tell the model to stop asking: %q", reason)
+	// It has to name the person. A model that reads a refusal as an environment
+	// restriction writes a summary about blockers and gives up, in front of
+	// somebody who could approve something else straight away.
+	if !strings.Contains(reason, "the person you asked") {
+		t.Fatalf("the refusal does not say a person said no: %q", reason)
+	}
+	if !strings.Contains(reason, "not the environment") {
+		t.Fatalf("the refusal does not rule out the environment: %q", reason)
+	}
+	if !strings.Contains(reason, "ask for something else") {
+		t.Fatalf("the refusal leaves the model nowhere to go: %q", reason)
 	}
 
 	allowed, second := g.Check(context.Background(), "run_shell", args)
@@ -51,7 +60,7 @@ func TestADeclineIsNotAskedTwice(t *testing.T) {
 	if got := atomic.LoadInt32(&person.asked); got != 1 {
 		t.Fatalf("the person was asked %d times, want once", got)
 	}
-	if !strings.Contains(second, "already") {
+	if !strings.Contains(second, "a moment ago") {
 		t.Fatalf("the second refusal does not say the answer already stands: %q", second)
 	}
 }
