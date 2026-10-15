@@ -19,6 +19,7 @@ plugins:
   - agent_loop
   - read_file
   - write_file
+  - delete_file
   - run_shell
   # modechip puts the mode selector on the interface, and guardchip puts the
   # approval one there. They are plugins like any other: adding another control

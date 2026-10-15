@@ -15,6 +15,7 @@ import (
 	// The catalog. Keep sorted.
 	_ "github.com/usually-broken/lola/plugins/agentloop"
 	_ "github.com/usually-broken/lola/plugins/creator"
+	_ "github.com/usually-broken/lola/plugins/deletefile"
 	_ "github.com/usually-broken/lola/plugins/greet"
 	_ "github.com/usually-broken/lola/plugins/guardchip"
 	_ "github.com/usually-broken/lola/plugins/modechip"

@@ -265,7 +265,7 @@ func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 	mode := r.mode
 
 	switch toolName {
-	case "write_file", "read_file":
+	case "write_file", "delete_file", "read_file":
 		path := stringField(args, "path")
 		if path == "" {
 			return Allow // the tool itself will complain about missing arguments
@@ -278,8 +278,10 @@ func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 		if mode == ModeOpen {
 			return Allow
 		}
-		// Reading changes nothing, so there is nothing to consent to.
-		if toolName == "write_file" && (mode == ModeAsk || r.isGated(path)) {
+		// Reading changes nothing, so there is nothing to consent to. Writing
+		// and deleting both change things — and a delete changes them harder,
+		// so it is never the softer of the two.
+		if toolName != "read_file" && (mode == ModeAsk || r.isGated(path)) {
 			return Ask
 		}
 		return Allow
@@ -407,6 +409,8 @@ func Describe(toolName string, args json.RawMessage) string {
 	switch toolName {
 	case "write_file":
 		return fmt.Sprintf("write to %s", stringField(args, "path"))
+	case "delete_file":
+		return fmt.Sprintf("delete %s", stringField(args, "path"))
 	case "read_file":
 		return fmt.Sprintf("read %s", stringField(args, "path"))
 	case "run_shell":
