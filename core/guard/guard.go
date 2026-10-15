@@ -435,6 +435,12 @@ type Gate struct {
 	// OnDecision, if set, is told what the guard decided, so a frontend can
 	// show a record of it.
 	OnDecision func(toolName string, decision Decision, reason string)
+
+	// declined remembers what the person has already said no to in this run.
+	// Asking twice is an interrogation, not a question: once they have answered,
+	// the answer stands, and the model is told so rather than being handed the
+	// same request to try again.
+	declined map[string]bool
 }
 
 // NewGate returns a gate for a policy and an approver. A nil approver refuses
@@ -478,6 +484,16 @@ func (g *Gate) Check(ctx context.Context, toolName string, args json.RawMessage)
 
 	// Ask.
 	request := Describe(toolName, args)
+
+	// Already answered. The person said no to this exact thing in this run, so
+	// it is not put to them again — the model is told the answer stands, which
+	// is the only way it learns not to keep knocking.
+	if g.alreadyDeclined(request) {
+		reason := fmt.Sprintf("%s was declined already. Do not ask again: the same request will get the same answer. Say what you need instead.", request)
+		g.report(toolName, decision, reason)
+		return false, reason
+	}
+
 	approver := g.currentApprover()
 	if approver == nil {
 		reason := fmt.Sprintf("%s needs approval, and there is nobody to ask", request)
@@ -490,7 +506,8 @@ func (g *Gate) Check(ctx context.Context, toolName string, args json.RawMessage)
 		g.report(toolName, decision, "approved")
 		return true, ""
 	case Denied:
-		reason := fmt.Sprintf("%s was declined", request)
+		g.noteDeclined(request)
+		reason := fmt.Sprintf("%s was declined. Do not ask again: the same request will get the same answer. Say what you need instead.", request)
 		g.report(toolName, decision, reason)
 		return false, reason
 	default: // Unavailable
@@ -498,6 +515,24 @@ func (g *Gate) Check(ctx context.Context, toolName string, args json.RawMessage)
 		g.report(toolName, decision, reason)
 		return false, reason
 	}
+}
+
+// alreadyDeclined reports whether this exact request has already been refused by
+// the person in this run.
+func (g *Gate) alreadyDeclined(request string) bool {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.declined[request]
+}
+
+// noteDeclined records that the person said no to this request.
+func (g *Gate) noteDeclined(request string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.declined == nil {
+		g.declined = map[string]bool{}
+	}
+	g.declined[request] = true
 }
 
 func (g *Gate) report(toolName string, decision Decision, reason string) {
