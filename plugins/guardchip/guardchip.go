@@ -45,6 +45,13 @@ func (p *Plugin) Setup() (func() error, error) {
 		Name:  "consent",
 		Label: "Approval",
 
+		// What this setting covers, said plainly, because the label cannot say
+		// it and the wrong reading is the natural one: this gates writes and
+		// commands, and never reading. Reads are bounded by the workspace
+		// instead, which is a different mechanism answering a different
+		// question.
+		Note: "Covers writes and commands. Reading a file is never put to you — the workspace is what bounds reading.",
+
 		// Asked for on every read, so the selector shows what the guard is
 		// doing now rather than what it was doing when this mounted.
 		Current: func() (string, []string) {

@@ -1785,7 +1785,11 @@ async function loadContributions() {
     for (const c of list) {
       if (c.place !== host.dataset.place) continue;
       const el = drawContribution(c);
-      if (el) host.appendChild(el);
+      if (!el) continue;
+      // A contribution can carry a line of help. The page shows it on hover,
+      // because the label has no room to explain itself.
+      if (c.note) el.title = c.note;
+      host.appendChild(el);
     }
   }
 }
