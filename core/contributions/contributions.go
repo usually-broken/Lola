@@ -47,6 +47,9 @@ func (r *Registry) All() []plugin.Contribution {
 			c.Value = value
 			c.Options = options
 		}
+		if c.Draw != nil {
+			c.Value = c.Draw()
+		}
 		c.Changeable = c.Set != nil
 		out = append(out, c)
 	}

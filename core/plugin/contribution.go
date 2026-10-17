@@ -16,7 +16,8 @@ type Contribution struct {
 	// are, and a contribution naming one it does not know is not rendered.
 	Place string `json:"place"`
 
-	// Kind is what it is: "chip", "toggle", "select", "text", or "panel".
+	// Kind is what it is: "chip", "toggle", "select", "text", "panel", or
+	// "fragment".
 	Kind string `json:"kind"`
 
 	// Name identifies this contribution, so a frontend can tell two of them
@@ -67,16 +68,29 @@ type Contribution struct {
 	// It is Go-side only and never travels: the registry fills Value and
 	// Options from it before anything is written out.
 	Current func() (value string, options []string) `json:"-"`
+
+	// Draw, if set, is asked for a fragment's markup each time the list is
+	// read, for the same reason Current is asked: what a fragment says should
+	// be true when it is drawn, not when it was offered.
+	//
+	// Markup is the one place a plugin says how something looks rather than
+	// what it is, and it is allowed because a plugin is compiled into the
+	// harness — this is the harness's own code, not a stranger's. It is also
+	// why a frontend may decline to draw it: a terminal has nowhere to put
+	// markup, and leaving the kind unrendered is the honest answer rather than
+	// printing the tags.
+	Draw func() string `json:"-"`
 }
 
 // The kinds, named so that a typo is a compile error in the offering plugin
 // rather than a contribution that quietly never appears.
 const (
-	KindChip   = "chip"
-	KindToggle = "toggle"
-	KindSelect = "select"
-	KindText   = "text"
-	KindPanel  = "panel"
+	KindChip     = "chip"
+	KindToggle   = "toggle"
+	KindSelect   = "select"
+	KindText     = "text"
+	KindPanel    = "panel"
+	KindFragment = "fragment"
 )
 
 // Contributions is where plugins offer things to the interface.

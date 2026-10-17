@@ -11,6 +11,7 @@ package health
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/plugin"
@@ -20,20 +21,25 @@ import (
 
 func init() {
 	plugin.Register("health", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{routes: d.Routes, tree: d.Plugins, workspace: d.Workspace}, nil
+		return &Plugin{routes: d.Routes, tree: d.Plugins, workspace: d.Workspace, contributions: d.Contributions}, nil
 	})
 }
 
 // Path is where this plugin answers.
 const Path = "/api/health"
 
-// Plugin answers at Path. It holds the seams it needs and nothing else: no
-// reference to a frontend, because the frontend is the thing that does not need
-// to know this plugin exists.
+// PlaceInPage is where this plugin's line is drawn: the row the interface keeps
+// for what plugins have to say.
+const PlaceInPage = "above-composer"
+
+// Plugin answers at Path, and draws a line for the interface. It holds the
+// seams it needs and nothing else: no reference to a frontend, because the
+// frontend is the thing that does not need to know this plugin exists.
 type Plugin struct {
-	routes    *routes.Registry
-	tree      plugin.Plugins
-	workspace *workspace.Roots
+	routes        *routes.Registry
+	tree          plugin.Plugins
+	workspace     *workspace.Roots
+	contributions plugin.Contributions
 }
 
 // Name identifies this plugin.
@@ -46,6 +52,19 @@ func (p *Plugin) Name() string { return "health" }
 // never work is a different matter and is reported, because a missing path is
 // the sort of thing nobody notices until it matters.
 func (p *Plugin) Setup() (func() error, error) {
+	// Drawn where the interface keeps what plugins have to say, and built when
+	// it is asked for rather than when it is offered, so the count it shows is
+	// the count now.
+	if p.contributions != nil {
+		p.contributions.Add(plugin.Contribution{
+			Place: PlaceInPage,
+			Kind:  plugin.KindFragment,
+			Name:  "health",
+			Label: "Health",
+			Draw:  p.line,
+		})
+	}
+
 	if p.routes == nil {
 		return func() error { return nil }, nil
 	}
@@ -53,6 +72,16 @@ func (p *Plugin) Setup() (func() error, error) {
 		return nil, err
 	}
 	return func() error { return nil }, nil
+}
+
+// line is what the interface shows: the same answer the path gives, written
+// small enough to sit among chips.
+func (p *Plugin) line() string {
+	mounted := 0
+	if p.tree != nil {
+		mounted = len(p.tree.Mounted())
+	}
+	return `<span class="chip" title="GET ` + Path + `">ok · ` + strconv.Itoa(mounted) + ` mounted</span>`
 }
 
 // serve says what is running: the tree that is mounted, and the roots a file
