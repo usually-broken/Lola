@@ -1796,6 +1796,17 @@ async function loadContributions() {
 
 // One contribution, drawn as the kind it says it is.
 function drawContribution(c) {
+  // A fragment is markup from a plugin, drawn where it asked to be. Plugins are
+  // compiled into the harness, so this is the harness's own code rather than a
+  // stranger's — which is the only reason markup is allowed through here at
+  // all, and why a frontend with nowhere to put markup may simply not draw it.
+  if (c.kind === 'fragment') {
+    const span = document.createElement('span');
+    span.dataset.contribution = c.name;
+    span.innerHTML = c.value || '';
+    return span;
+  }
+
   if (c.kind === 'chip') {
     const b = document.createElement('button');
     b.type = 'button';
