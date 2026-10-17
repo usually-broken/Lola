@@ -46,11 +46,10 @@ func (p *Plugin) Setup() (func() error, error) {
 		Label: "Approval",
 
 		// What this setting covers, said plainly, because the label cannot say
-		// it and the wrong reading is the natural one: this gates writes and
-		// commands, and never reading. Reads are bounded by the workspace
-		// instead, which is a different mechanism answering a different
-		// question.
-		Note: "Covers writes and commands. Reading a file is never put to you — the workspace is what bounds reading.",
+		// it and the wrong reading is the natural one: ask puts everything to
+		// you, workspace asks about the things that change something, and a
+		// protected path is refused in every mode.
+		Note: "Ask puts every tool call to you, including tools from plugins. Workspace asks only for writes and commands. A protected path is refused in every mode.",
 
 		// Asked for on every read, so the selector shows what the guard is
 		// doing now rather than what it was doing when this mounted.
