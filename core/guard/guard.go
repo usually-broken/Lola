@@ -66,7 +66,11 @@ const (
 	// gated paths and dangerous commands still stop and ask.
 	ModeWorkspace Mode = "workspace"
 
-	// ModeAsk stops and asks before every write and every command.
+	// ModeAsk stops and asks before every tool call, whoever wrote the tool.
+	//
+	// It is the mode for a tree you did not write. A policy that covers tools by
+	// name cannot keep up with plugins, so in this mode the name is not
+	// consulted at all: every call goes to a person.
 	ModeAsk Mode = "ask"
 
 	// ModeOpen runs without asking. The protected paths are still refused:
@@ -84,8 +88,7 @@ func (m Mode) Valid() bool {
 }
 
 // Modes lists the modes in the order they loosen: writes inside the workspace
-// without being asked, every write and command approved first, then nothing
-// asked at all.
+// without being asked, every call approved first, then nothing asked at all.
 //
 // A settings screen offering the choice reads the list from here rather than
 // keeping its own copy, which goes stale the moment a mode is added.
@@ -264,34 +267,49 @@ func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 
 	mode := r.mode
 
+	// A protected path is a wall rather than a preference, and it is decided
+	// first, whatever the mode: a mode that asks about everything must not be
+	// able to be talked into opening the harness's own private state.
+	//
+	// Checked for any tool carrying a path, not only the file tools the harness
+	// ships with, because a tool from a plugin can reach the same files.
+	if path := stringField(args, "path"); path != "" && r.isProtected(path) {
+		return Deny
+	}
+
+	if mode == ModeOpen {
+		return Allow
+	}
+
+	// Ask mode puts every call to a person, whatever the tool is called.
+	//
+	// Deliberately not a list of names. A harness that can be extended has tools
+	// this code has never heard of, and a policy that only covers the ones it
+	// ships with is a policy that quietly stops covering everything added later
+	// — which is not a hypothetical. Before this, anything unnamed fell through
+	// to allowed, so a plugin's tool ran without being put to anybody.
+	if mode == ModeAsk {
+		return Ask
+	}
+
+	// Workspace mode: work inside the workspace runs, and the things a person
+	// should consent to still stop and ask.
 	switch toolName {
 	case "write_file", "delete_file", "read_file":
 		path := stringField(args, "path")
 		if path == "" {
 			return Allow // the tool itself will complain about missing arguments
 		}
-		// A protected path is a wall rather than a preference: no mode opens
-		// it, because that is what makes it safe to hand the harness more rope.
-		if r.isProtected(path) {
-			return Deny
-		}
-		if mode == ModeOpen {
-			return Allow
-		}
 		// Reading changes nothing, so there is nothing to consent to. Writing
 		// and deleting both change things — and a delete changes them harder,
 		// so it is never the softer of the two.
-		if toolName != "read_file" && (mode == ModeAsk || r.isGated(path)) {
+		if toolName != "read_file" && r.isGated(path) {
 			return Ask
 		}
 		return Allow
 
 	case "run_shell":
-		command := stringField(args, "command")
-		if mode == ModeOpen {
-			return Allow
-		}
-		if mode == ModeAsk || r.isDangerous(command) {
+		if r.isDangerous(stringField(args, "command")) {
 			return Ask
 		}
 		return Allow

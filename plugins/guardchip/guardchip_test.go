@@ -71,8 +71,8 @@ func TestTheSelectorComesFromTheGuard(t *testing.T) {
 }
 
 // The selector says what the setting covers, because the natural reading of
-// "approval" is that it covers everything — including reading, which it never
-// does, and never has.
+// "approval" is that it covers everything — and now, in the mode that covers
+// everything, it does.
 func TestTheSelectorSaysWhatItCovers(t *testing.T) {
 	rules := &consent{mode: "workspace"}
 	out := &collected{}
@@ -89,11 +89,11 @@ func TestTheSelectorSaysWhatItCovers(t *testing.T) {
 	if note == "" {
 		t.Fatal("the selector carries no note, so the person is left to guess what it covers")
 	}
-	if !strings.Contains(note, "writes and commands") {
-		t.Errorf("the note does not say what is covered: %q", note)
+	if !strings.Contains(note, "every tool call") {
+		t.Errorf("the note does not say what ask mode covers: %q", note)
 	}
-	if !strings.Contains(note, "never") {
-		t.Errorf("the note does not rule reading out: %q", note)
+	if !strings.Contains(note, "every mode") {
+		t.Errorf("the note does not say the wall holds everywhere: %q", note)
 	}
 }
 
