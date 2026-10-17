@@ -26,6 +26,9 @@ plugins:
   # is adding another plugin.
   - modechip
   - guardchip
+  # health serves a path of its own, so something outside the harness can ask
+  # what is running. It is a plugin that owns an address rather than a control.
+  - health
   - tui
   - web
 

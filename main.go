@@ -19,6 +19,7 @@ import (
 	"github.com/usually-broken/lola/core/home"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/routes"
 	"github.com/usually-broken/lola/core/session"
 	"github.com/usually-broken/lola/core/settings"
 	"github.com/usually-broken/lola/core/tools"
@@ -176,6 +177,7 @@ func main() {
 		Commands:      commandRegistry,
 		Panes:         panes.New(),
 		Contributions: contributions.New(),
+		Routes:        routes.New(),
 	}
 	control := &treeControl{deps: deps}
 	deps.Plugins = control

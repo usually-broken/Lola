@@ -18,6 +18,7 @@ import (
 	_ "github.com/usually-broken/lola/plugins/deletefile"
 	_ "github.com/usually-broken/lola/plugins/greet"
 	_ "github.com/usually-broken/lola/plugins/guardchip"
+	_ "github.com/usually-broken/lola/plugins/health"
 	_ "github.com/usually-broken/lola/plugins/modechip"
 	_ "github.com/usually-broken/lola/plugins/openai"
 	_ "github.com/usually-broken/lola/plugins/readfile"

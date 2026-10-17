@@ -18,6 +18,7 @@ import (
 
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/commands"
+	"github.com/usually-broken/lola/core/routes"
 	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/core/workspace"
 )
@@ -56,6 +57,15 @@ type Deps struct {
 	// Modes is which bundle of capability the harness is running with, and how
 	// to switch. Nil means nothing is offering a choice, which is the default.
 	Modes Modes
+
+	// Routes is where a plugin offers a path of its own for whatever can answer
+	// HTTP to serve. Nil means nothing can, in which case a plugin with a path
+	// to offer simply has nothing to do — not an error, and not a silent
+	// failure either, because it never thought it had one.
+	//
+	// This is how a feature moves out of a frontend: the frontend keeps the
+	// socket, the plugin keeps the meaning.
+	Routes *routes.Registry
 }
 
 // Pane is a panel a plugin contributes to the interface: where it goes, what
