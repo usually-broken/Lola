@@ -29,6 +29,7 @@ import (
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/providers"
+	"github.com/usually-broken/lola/core/routes"
 	"github.com/usually-broken/lola/core/session"
 )
 
@@ -41,7 +42,7 @@ const DefaultAddr = "127.0.0.1:8765"
 
 func init() {
 	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, modes: d.Modes, contributions: d.Contributions, ui: &ui{}}, nil
+		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, modes: d.Modes, contributions: d.Contributions, routes: d.Routes, ui: &ui{}}, nil
 	})
 }
 
@@ -53,6 +54,7 @@ type Plugin struct {
 	panes         plugin.Panes
 	modes         plugin.Modes
 	contributions plugin.Contributions
+	routes        *routes.Registry
 	ui            *ui
 }
 
@@ -100,6 +102,9 @@ func (p *Plugin) theUI() *ui {
 	if p.ui.contributions == nil {
 		p.ui.contributions = p.contributions
 	}
+	if p.ui.routes == nil {
+		p.ui.routes = p.routes
+	}
 	return p.ui
 }
 
@@ -113,6 +118,7 @@ type ui struct {
 	panes         plugin.Panes
 	modes         plugin.Modes
 	contributions plugin.Contributions
+	routes        *routes.Registry
 
 	mu      sync.Mutex
 	clients map[chan event]struct{}
@@ -135,6 +141,19 @@ type event struct {
 
 	// ID identifies an approval question, so the answer can be matched to it.
 	ID string `json:"id,omitempty"`
+}
+
+// answeredBy puts the paths plugins offered in front of this interface's own.
+//
+// A plugin's path is looked up per request rather than mounted once, so a
+// plugin can offer one at any point — including after this server has started —
+// and never has to be built before the interface is. Nothing offered means the
+// interface answers everything itself, exactly as it did before this existed.
+func (u *ui) answeredBy(next http.Handler) http.Handler {
+	if u.routes == nil {
+		return next
+	}
+	return u.routes.Serve(next)
 }
 
 // Run serves the interface until the context is cancelled.
@@ -172,7 +191,7 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 
 	srv := &http.Server{
 		Addr:              u.addr,
-		Handler:           mux,
+		Handler:           u.answeredBy(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
