@@ -32,6 +32,13 @@ type Contribution struct {
 	// Label is what a person reads.
 	Label string `json:"label"`
 
+	// Note, if set, is a line of help about the thing, for a frontend to show
+	// where it shows help. It exists because the label cannot carry an
+	// explanation, and a setting that does not say what it covers gets
+	// misunderstood — which is how "ask before it runs" came to be read as
+	// "ask before anything, including reading".
+	Note string `json:"note,omitempty"`
+
 	// Value is what it currently says or is set to.
 	Value string `json:"value,omitempty"`
 

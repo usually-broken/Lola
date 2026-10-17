@@ -1,6 +1,7 @@
 package guardchip
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/usually-broken/lola/core/plugin"
@@ -66,6 +67,33 @@ func TestTheSelectorComesFromTheGuard(t *testing.T) {
 	}
 	if rules.mode != "ask" {
 		t.Fatalf("the guard ended up on %q, want ask", rules.mode)
+	}
+}
+
+// The selector says what the setting covers, because the natural reading of
+// "approval" is that it covers everything — including reading, which it never
+// does, and never has.
+func TestTheSelectorSaysWhatItCovers(t *testing.T) {
+	rules := &consent{mode: "workspace"}
+	out := &collected{}
+
+	p, err := plugin.Build("guardchip", plugin.Deps{Consent: rules, Contributions: out})
+	if err != nil {
+		t.Fatalf("could not build the plugin: %v", err)
+	}
+	if _, err := p.Setup(); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	note := out.items[0].Note
+	if note == "" {
+		t.Fatal("the selector carries no note, so the person is left to guess what it covers")
+	}
+	if !strings.Contains(note, "writes and commands") {
+		t.Errorf("the note does not say what is covered: %q", note)
+	}
+	if !strings.Contains(note, "never") {
+		t.Errorf("the note does not rule reading out: %q", note)
 	}
 }
 
