@@ -89,8 +89,12 @@ func (p *Plugin) Say(text string) {
 }
 
 // Assert at compile time that a plugin asking the tree for something to say
-// things to finds this frontend.
-var _ plugin.Notify = (*Plugin)(nil)
+// things to finds this frontend, and that a plugin asking to run a task finds
+// it too.
+var (
+	_ plugin.Notify = (*Plugin)(nil)
+	_ plugin.Run    = (*Plugin)(nil)
+)
 
 // SetAddr changes where the interface will listen. It must be called before
 // the frontend is run.
@@ -380,18 +384,24 @@ func (u *ui) send(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// run drives one task and reports what happened.
-func (u *ui) run(task string) {
-	defer func() {
-		u.mu.Lock()
-		u.busy = false
-		u.mu.Unlock()
-		u.broadcast(event{Kind: "busy", Busy: false})
-	}()
+// Do is the run seam: a task in, each step as it happens, the answer out.
+//
+// It lives on the plugin wrapper because the wrapper is what the tree holds, so
+// anything in the tree that wants the harness to do something asks for this
+// capability instead of assembling a provider, a model and a loop by hand.
+func (p *Plugin) Do(ctx context.Context, task string, onStep func(tool, args string)) (string, error) {
+	return p.theUI().do(ctx, task, onStep)
+}
 
-	ctx := context.Background()
-	onStep := func(call llm.ToolCall) {
+// do drives one task and reports it as it goes. The page's own send handler
+// comes through here too, so a task is started in one place rather than once
+// per caller.
+func (u *ui) do(ctx context.Context, task string, onStep func(tool, args string)) (string, error) {
+	watch := func(call llm.ToolCall) {
 		u.broadcast(event{Kind: "step", Tool: call.Name, Text: string(call.Arguments)})
+		if onStep != nil {
+			onStep(call.Name, string(call.Arguments))
+		}
 	}
 
 	var res agent.Result
@@ -402,14 +412,13 @@ func (u *ui) run(task string) {
 	if w, ok := u.rt.Agent.(interface {
 		RunWatched(context.Context, llm.Provider, string, string, func(llm.ToolCall)) (agent.Result, error)
 	}); ok {
-		res, err = w.RunWatched(ctx, u.rt.Provider, u.model(), task, onStep)
+		res, err = w.RunWatched(ctx, u.rt.Provider, u.model(), task, watch)
 	} else {
 		res, err = u.rt.Agent.Run(ctx, u.rt.Provider, u.model(), task)
 	}
 
 	if err != nil {
-		u.broadcast(event{Kind: "error", Text: err.Error()})
-		return
+		return "", err
 	}
 
 	// Remember which session this run belongs to, so /pin and /archive act on
@@ -420,7 +429,25 @@ func (u *ui) run(task string) {
 		u.mu.Unlock()
 	}
 
-	u.broadcast(event{Kind: "answer", Text: res.Content})
+	return res.Content, nil
+}
+
+// run drives one task for the page and reports it on the stream.
+func (u *ui) run(task string) {
+	defer func() {
+		u.mu.Lock()
+		u.busy = false
+		u.mu.Unlock()
+		u.broadcast(event{Kind: "busy", Busy: false})
+	}()
+
+	answer, err := u.do(context.Background(), task, nil)
+	if err != nil {
+		u.broadcast(event{Kind: "error", Text: err.Error()})
+		return
+	}
+
+	u.broadcast(event{Kind: "answer", Text: answer})
 	u.broadcast(event{Kind: "sessions"})
 }
 
