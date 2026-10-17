@@ -77,6 +77,21 @@ func (p *Plugin) Frontend() frontend.Frontend {
 // its refuse-all default and every gated call failed instead of asking.
 func (u *ui) Approver() guard.Approver { return u }
 
+// Say is the notify seam from the other side: something in the tree has said a
+// line, and it arrives on the page.
+//
+// It lives on the plugin wrapper because the wrapper is the object the tree
+// holds, and the page it reaches is the same one the frontend is. Saying
+// something before the server has started is not an error — the line has
+// nowhere to go and is dropped, which is the honest reading of nobody watching.
+func (p *Plugin) Say(text string) {
+	p.theUI().broadcast(event{Kind: "note", Text: text})
+}
+
+// Assert at compile time that a plugin asking the tree for something to say
+// things to finds this frontend.
+var _ plugin.Notify = (*Plugin)(nil)
+
 // SetAddr changes where the interface will listen. It must be called before
 // the frontend is run.
 func (p *Plugin) SetAddr(addr string) { p.addr = addr }

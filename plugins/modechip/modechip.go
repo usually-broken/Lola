@@ -18,7 +18,7 @@ const PlaceAboveComposer = "above-composer"
 
 func init() {
 	plugin.Register("modechip", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{modes: d.Modes, out: d.Contributions}, nil
+		return &Plugin{modes: d.Modes, out: d.Contributions, tree: d.Plugins}, nil
 	})
 }
 
@@ -26,6 +26,10 @@ func init() {
 type Plugin struct {
 	modes plugin.Modes
 	out   plugin.Contributions
+
+	// tree is asked, when this plugin has something to say, whether anything is
+	// listening. Nil is normal: a harness with no interface is still a harness.
+	tree plugin.Plugins
 }
 
 // Name identifies this plugin.
@@ -57,9 +61,26 @@ func (p *Plugin) Setup() (func() error, error) {
 		},
 
 		// The change comes through the seam rather than through an address, so
-		// this plugin knows nothing about the interface drawing the selector.
-		Set: func(value string) error { return p.modes.Set(value) },
+		// this plugin knows nothing about the interface drawing the selector —
+		// and it says what happened out loud, because a setting that changes
+		// silently is a setting people press twice to be sure.
+		Set: func(value string) error {
+			if err := p.modes.Set(value); err != nil {
+				return err
+			}
+			p.say("mode: " + value)
+			return nil
+		},
 	})
 
 	return func() error { return nil }, nil
+}
+
+// say tells whichever interface is running what this plugin just did. Asking
+// the tree for the capability rather than for a plugin means this works with
+// any frontend that listens, and does nothing when none does.
+func (p *Plugin) say(text string) {
+	if notifier, ok := plugin.Find[plugin.Notify](p.tree); ok {
+		notifier.Say(text)
+	}
 }

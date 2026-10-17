@@ -1255,6 +1255,9 @@ stream.onmessage = (e) => {
   switch (ev.kind) {
     case 'user':     add('msg you', ev.text); break;
     case 'step':     add('step', ev.text, ev.tool); break;
+    // A plugin somewhere in the tree has said something about its own work.
+    // Drawn the quiet way a step is drawn: it is narration, not the model.
+    case 'note':     add('step', ev.text); break;
     case 'answer':   add('msg lola', ev.text); break;
     case 'error':    add('msg err', ev.text); break;
     case 'busy':     setBusy(ev.busy); break;
