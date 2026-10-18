@@ -44,6 +44,12 @@ type Settings struct {
 	// one. Nil means this view keeps them in memory only, which is what a test
 	// wants and what a harness with no keep plugin mounted gets.
 	keeper Keeper
+
+	// scope is the conversation this view is presently speaking for: "global"
+	// for a new chat, "session:<id>" for one being continued. Values read from
+	// it fall back to the global default, so a session only ever says what is
+	// different about it.
+	scope string
 }
 
 // New builds the settings view over the live objects.
@@ -136,6 +142,11 @@ func (s *Settings) SetGuard(protected, gated, dangerous []string) {
 // same string the keeper uses: a scope is a scope, whoever is reading it.
 const ScopeGlobal = "global"
 
+// ScopeSession is the prefix for a choice that belongs to one conversation. A
+// session scope holds only what that conversation changed; everything else comes
+// from the global default.
+const ScopeSession = "session:"
+
 // Keeper is where a choice is kept between runs.
 //
 // Declared here rather than imported from the plugin package so this view
@@ -164,8 +175,81 @@ func (s *Settings) Use(keeper Keeper) {
 	if keeper == nil {
 		return
 	}
+	s.apply()
+}
 
-	if value, ok := keeper.Get(ScopeGlobal, "model"); ok && value != "" {
+// keep records a choice in the conversation it was made in. Failing to keep it
+// is not a reason to fail the change: the change is already in force.
+func (s *Settings) keep(key, value string) {
+	_ = s.keepIn(s.currentScope(), key, value)
+}
+
+// keepIn records a choice in a named scope, if there is anywhere to record it.
+func (s *Settings) keepIn(scope, key, value string) error {
+	s.mu.RLock()
+	keeper := s.keeper
+	s.mu.RUnlock()
+
+	if keeper == nil {
+		return nil
+	}
+	return keeper.Set(scope, key, value)
+}
+
+// currentScope is the scope this view is speaking for: the global one unless a
+// conversation has been opened.
+func (s *Settings) currentScope() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.scope == "" {
+		return ScopeGlobal
+	}
+	return s.scope
+}
+
+// SetScope points this view at a conversation: empty for a new chat, or a
+// session id to continue one. That conversation's own values are applied, and
+// anything it never overrode comes from the global default.
+func (s *Settings) SetScope(id string) {
+	scope := ScopeGlobal
+	if id != "" {
+		scope = ScopeSession + id
+	}
+
+	s.mu.Lock()
+	s.scope = scope
+	s.mu.Unlock()
+
+	s.apply()
+}
+
+// apply reads the values for the current scope, falling back to the global
+// default for anything this scope has not overridden. The fallback is the whole
+// nesting rule: a session says what is different about it, and inherits the rest.
+func (s *Settings) apply() {
+	s.mu.RLock()
+	keeper := s.keeper
+	scope := s.scope
+	s.mu.RUnlock()
+
+	if keeper == nil {
+		return
+	}
+	if scope == "" {
+		scope = ScopeGlobal
+	}
+
+	// A session's value wins; the global one answers for everything else.
+	read := func(key string) (string, bool) {
+		if value, ok := keeper.Get(scope, key); ok && value != "" {
+			return value, true
+		}
+		value, ok := keeper.Get(ScopeGlobal, key)
+		return value, ok && value != ""
+	}
+
+	if value, ok := read("model"); ok {
 		s.mu.Lock()
 		s.model = value
 		s.mu.Unlock()
@@ -173,24 +257,47 @@ func (s *Settings) Use(keeper Keeper) {
 
 	// Parsed rather than trusted: an unknown mode in a file is a typo, and a
 	// typo must never be the thing that loosens the guard.
-	if value, ok := keeper.Get(ScopeGlobal, "mode"); ok && value != "" && s.rules != nil {
+	if value, ok := read("mode"); ok && s.rules != nil {
 		if m, err := guard.ParseMode(value); err == nil {
 			_ = s.rules.SetMode(m)
 		}
 	}
 }
 
-// keep records a choice, if there is anywhere to record it. Failing to keep it
-// is not a reason to fail the change: the change is already in force.
-func (s *Settings) keep(key, value string) {
-	s.mu.RLock()
-	keeper := s.keeper
-	s.mu.RUnlock()
+// SetModelDefault is the model a settings screen sets: the one new chats start
+// from. This conversation is brought into line as well, because a default that
+// leaves the chat in front of you unchanged is a default nobody believes.
+func (s *Settings) SetModelDefault(model string) {
+	s.setDefault("model", model)
 
-	if keeper == nil {
-		return
+	s.mu.Lock()
+	s.model = model
+	s.mu.Unlock()
+}
+
+// SetModeDefault is the mode a settings screen sets, with the same rule.
+func (s *Settings) SetModeDefault(mode string) error {
+	m, err := guard.ParseMode(mode)
+	if err != nil {
+		return err
 	}
-	_ = keeper.Set(ScopeGlobal, key, value)
+	if s.rules != nil {
+		if err := s.rules.SetMode(m); err != nil {
+			return err
+		}
+	}
+	s.setDefault("mode", string(m))
+	return nil
+}
+
+// setDefault writes a value to the global scope, and to this conversation's
+// scope when it has one, so a change made in the settings screen is visible
+// where it was made as well as where it will be inherited.
+func (s *Settings) setDefault(key, value string) {
+	_ = s.keepIn(ScopeGlobal, key, value)
+	if scope := s.currentScope(); scope != ScopeGlobal {
+		_ = s.keepIn(scope, key, value)
+	}
 }
 
 // SetMode changes how much consent the guard asks for. An unknown mode is
