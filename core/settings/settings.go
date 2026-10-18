@@ -40,9 +40,10 @@ type Settings struct {
 	config  string
 	session string
 
-	// path is where choices are kept, once PersistTo has been told. Empty means
-	// this view keeps them in memory only, which is what a test wants.
-	path string
+	// keeper is where choices are kept between runs, once Use has been handed
+	// one. Nil means this view keeps them in memory only, which is what a test
+	// wants and what a harness with no keep plugin mounted gets.
+	keeper Keeper
 }
 
 // New builds the settings view over the live objects.
@@ -66,12 +67,12 @@ func (s *Settings) Model() string {
 }
 
 // SetModel changes the model. It takes effect on the next run, and is kept if
-// this view was told where to keep things.
+// this view has somewhere to keep it.
 func (s *Settings) SetModel(model string) {
 	s.mu.Lock()
 	s.model = model
 	s.mu.Unlock()
-	s.save()
+	s.keep("model", model)
 }
 
 // Snapshot reports everything at once.
@@ -131,9 +132,70 @@ func (s *Settings) SetGuard(protected, gated, dangerous []string) {
 	s.rules.SetLists(p, g, d)
 }
 
+// ScopeGlobal is where a choice that applies to new sessions lives. It is the
+// same string the keeper uses: a scope is a scope, whoever is reading it.
+const ScopeGlobal = "global"
+
+// Keeper is where a choice is kept between runs.
+//
+// Declared here rather than imported from the plugin package so this view
+// depends on the shape of the thing and not on the tree that happens to provide
+// it. Anything with these two methods will do, which is how the keep plugin
+// plugs in without the core naming it.
+type Keeper interface {
+	// Get answers with what was kept, if anything was.
+	Get(scope, key string) (string, bool)
+
+	// Set keeps a value.
+	Set(scope, key, value string) error
+}
+
+// Use hands this view somewhere to keep its choices, and applies the ones
+// already kept.
+//
+// This is what replaced writing the file here. The core no longer knows where
+// anything is stored — it asks for a capability, and a plugin provides it. A
+// view with no keeper still works; it simply forgets, which is honest.
+func (s *Settings) Use(keeper Keeper) {
+	s.mu.Lock()
+	s.keeper = keeper
+	s.mu.Unlock()
+
+	if keeper == nil {
+		return
+	}
+
+	if value, ok := keeper.Get(ScopeGlobal, "model"); ok && value != "" {
+		s.mu.Lock()
+		s.model = value
+		s.mu.Unlock()
+	}
+
+	// Parsed rather than trusted: an unknown mode in a file is a typo, and a
+	// typo must never be the thing that loosens the guard.
+	if value, ok := keeper.Get(ScopeGlobal, "mode"); ok && value != "" && s.rules != nil {
+		if m, err := guard.ParseMode(value); err == nil {
+			_ = s.rules.SetMode(m)
+		}
+	}
+}
+
+// keep records a choice, if there is anywhere to record it. Failing to keep it
+// is not a reason to fail the change: the change is already in force.
+func (s *Settings) keep(key, value string) {
+	s.mu.RLock()
+	keeper := s.keeper
+	s.mu.RUnlock()
+
+	if keeper == nil {
+		return
+	}
+	_ = keeper.Set(ScopeGlobal, key, value)
+}
+
 // SetMode changes how much consent the guard asks for. An unknown mode is
-// refused rather than guessed at, and the choice is kept if this view was told
-// where to keep things.
+// refused rather than guessed at, and the choice is kept if this view has
+// somewhere to keep it.
 func (s *Settings) SetMode(mode string) error {
 	if s.rules == nil {
 		return nil
@@ -145,6 +207,6 @@ func (s *Settings) SetMode(mode string) error {
 	if err := s.rules.SetMode(m); err != nil {
 		return err
 	}
-	s.save()
+	s.keep("mode", string(m))
 	return nil
 }

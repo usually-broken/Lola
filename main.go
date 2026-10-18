@@ -491,10 +491,10 @@ func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *w
 		SessionsDir: sessionsDir(),
 		Workspace:   roots,
 		Guard:       guardRules,
-		Settings: persistSettings(settings.New(
+		Settings: keepSettings(settings.New(
 			model, roots, guardRules, plugins.Mounted(), plugin.Names(),
 			configPath, sessionsDir(),
-		)),
+		), plugins),
 	}, nil
 }
 
