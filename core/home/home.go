@@ -40,6 +40,11 @@ func ConfigPath() string { return filepath.Join(Dir(), "lola.yaml") }
 // button is ever committed.
 func ProvidersPath() string { return filepath.Join(Dir(), "providers.yaml") }
 
+// SettingsPath is where choices made from an interface are kept: the model, the
+// mode. Same reason as the providers file — a button must never write into the
+// repo — and same rule about what belongs in it: choices, not secrets.
+func SettingsPath() string { return filepath.Join(Dir(), "settings.json") }
+
 // SessionsDir is where saved sessions live: a folder inside the home directory.
 func SessionsDir() string { return filepath.Join(Dir(), "sessions") }
 

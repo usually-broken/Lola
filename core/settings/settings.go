@@ -39,6 +39,10 @@ type Settings struct {
 	avail   []string
 	config  string
 	session string
+
+	// path is where choices are kept, once PersistTo has been told. Empty means
+	// this view keeps them in memory only, which is what a test wants.
+	path string
 }
 
 // New builds the settings view over the live objects.
@@ -61,11 +65,13 @@ func (s *Settings) Model() string {
 	return s.model
 }
 
-// SetModel changes the model. It takes effect on the next run.
+// SetModel changes the model. It takes effect on the next run, and is kept if
+// this view was told where to keep things.
 func (s *Settings) SetModel(model string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.model = model
+	s.mu.Unlock()
+	s.save()
 }
 
 // Snapshot reports everything at once.
@@ -126,7 +132,8 @@ func (s *Settings) SetGuard(protected, gated, dangerous []string) {
 }
 
 // SetMode changes how much consent the guard asks for. An unknown mode is
-// refused rather than guessed at.
+// refused rather than guessed at, and the choice is kept if this view was told
+// where to keep things.
 func (s *Settings) SetMode(mode string) error {
 	if s.rules == nil {
 		return nil
@@ -135,5 +142,9 @@ func (s *Settings) SetMode(mode string) error {
 	if err != nil {
 		return err
 	}
-	return s.rules.SetMode(m)
+	if err := s.rules.SetMode(m); err != nil {
+		return err
+	}
+	s.save()
+	return nil
 }
