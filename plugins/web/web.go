@@ -427,6 +427,13 @@ func (u *ui) do(ctx context.Context, task string, onStep func(tool, args string)
 		u.mu.Lock()
 		u.current = s.SessionID()
 		u.mu.Unlock()
+
+		// A session starts existing on its first save, so the settings view is
+		// moved onto it here: anything changed from now on belongs to this
+		// conversation rather than to the defaults.
+		if u.rt.Settings != nil {
+			u.rt.Settings.SetScope(u.current)
+		}
 	}
 
 	return res.Content, nil
@@ -545,12 +552,12 @@ func (u *ui) settingsSet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if patch.Model != nil {
-		u.rt.Settings.SetModel(*patch.Model)
+		u.rt.Settings.SetModelDefault(*patch.Model)
 		u.rt.Model = *patch.Model
 	}
 
 	if patch.Mode != nil {
-		if err := u.rt.Settings.SetMode(*patch.Mode); err != nil {
+		if err := u.rt.Settings.SetModeDefault(*patch.Mode); err != nil {
 			http.Error(w, "web: "+err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -970,6 +977,11 @@ func (u *ui) registerCommands() {
 				u.mu.Lock()
 				u.current = ""
 				u.mu.Unlock()
+				// A new conversation starts from the defaults, not from whatever
+				// the last one had been switched to.
+				if u.rt.Settings != nil {
+					u.rt.Settings.SetScope("")
+				}
 				u.broadcast(event{Kind: "cleared"})
 				u.broadcast(event{Kind: "sessions"})
 				return "Started a new session.", nil
@@ -1010,6 +1022,11 @@ func (u *ui) registerCommands() {
 				u.mu.Lock()
 				u.current = args[0]
 				u.mu.Unlock()
+				// The conversation's own settings come with it: a model or a
+				// mode it had been switched to belongs to it, not to the harness.
+				if u.rt.Settings != nil {
+					u.rt.Settings.SetScope(args[0])
+				}
 				u.broadcast(event{Kind: "history"})
 				return "Resumed " + args[0] + ".", nil
 			},
