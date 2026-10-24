@@ -990,19 +990,9 @@ button:disabled { opacity: 0.5; cursor: default; }
         <span data-place="above-composer"></span>
       </div>
 
-      <form id="composer">
-        <textarea id="input" rows="1" placeholder="Fire away…" autofocus></textarea>
-        <div class="tools">
-          <!-- Where plugins put their own controls, inside the card. -->
-          <span data-place="composer-tools"></span>
-          <!-- The approval selector used to live here as a hand-written button.
-               It now comes from the guardchip plugin, through the same seam the
-               mode selector uses, and lands in the place just above this. -->
-          <span class="grow"></span>
-          <select id="modelPick" title="Model"></select>
-          <button id="send" type="submit" title="Send">&#8593;</button>
-        </div>
-      </form>
+      <!-- The composer is a plugin's, not the page's. The page keeps the place
+           and the socket; what sending means belongs to something else. -->
+      <span data-place="composer"></span>
     </footer>
   </main>
 
@@ -1118,9 +1108,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 const lines = document.getElementById('lines');
 const transcript = document.getElementById('transcript');
-const form = document.getElementById('composer');
-const input = document.getElementById('input');
-const sendBtn = document.getElementById('send');
+
+// The composer is a plugin's markup now, so the page holds no reference to it.
+// It finds whichever box carries data-composer, and posts to that form's own
+// action — which is all a frontend needs to know about sending.
 
 let busy = false;
 let atBottom = true;
@@ -1781,6 +1772,10 @@ async function loadContributions() {
   }
 
   fillPlaces(document, list, 0);
+
+  // The model picker arrives with the composer now, so it is filled after the
+  // drawing rather than at startup, when there was no box to fill it in.
+  await loadModelPicker();
 }
 
 // Fill every place it can find — including places that arrive inside markup a
@@ -2077,13 +2072,19 @@ loadProviders();
 loadContributions();
 
 // Sending.
-form.addEventListener('submit', async (e) => {
+// Sending. The page does not own the box any more: it listens for any form that
+// says it is a composer, and posts to that form's own action.
+document.addEventListener('submit', async (e) => {
+  const box = e.target.closest('[data-composer]');
+  if (!box) return;
   e.preventDefault();
-  const text = input.value.trim();
+
+  const field = box.querySelector('textarea');
+  const text = (field?.value || '').trim();
   if (!text || busy) return;
 
-  input.value = '';
-  input.style.height = 'auto';
+  field.value = '';
+  field.style.height = 'auto';
 
   // A line starting with a slash is a command, not a task.
   const res = text.startsWith('/')
@@ -2092,7 +2093,7 @@ form.addEventListener('submit', async (e) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ line: text }),
       })
-    : await fetch('/api/composer/send', {
+    : await fetch(box.action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text }),
@@ -2104,17 +2105,21 @@ form.addEventListener('submit', async (e) => {
 });
 
 // Enter sends, Shift+Enter makes a new line.
-input.addEventListener('keydown', (e) => {
+document.addEventListener('keydown', (e) => {
+  const field = e.target.closest && e.target.closest('[data-composer] textarea');
+  if (!field) return;
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
-    form.requestSubmit();
+    field.form.requestSubmit();
   }
 });
 
-// Grow the input with the text, up to a point.
-input.addEventListener('input', () => {
-  input.style.height = 'auto';
-  input.style.height = Math.min(input.scrollHeight, 180) + 'px';
+// Grow the box with the text, up to a point.
+document.addEventListener('input', (e) => {
+  const field = e.target.closest && e.target.closest('[data-composer] textarea');
+  if (!field) return;
+  field.style.height = 'auto';
+  field.style.height = Math.min(field.scrollHeight, 180) + 'px';
 });
 </script>
 </body>
