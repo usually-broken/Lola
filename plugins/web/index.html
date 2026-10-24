@@ -1780,11 +1780,25 @@ async function loadContributions() {
     list = [];
   }
 
-  for (const host of document.querySelectorAll('[data-place]')) {
+  fillPlaces(document, list, 0);
+}
+
+// Fill every place it can find — including places that arrive inside markup a
+// plugin has just drawn. Without this, a fragment containing a slot of its own
+// would be an empty gap: the page only filled places it knew about when it
+// started.
+//
+// Three levels is the limit worth having. A fragment nesting deeper than that
+// is a page pretending to be a contribution.
+function fillPlaces(root, list, depth) {
+  if (depth > 2) return;
+
+  for (const host of root.querySelectorAll('[data-place]')) {
     // Clear only what was drawn from contributions, so the page's own controls
     // in the same place are left alone.
     for (const old of host.querySelectorAll('[data-contribution]')) old.remove();
 
+    let added = false;
     for (const c of list) {
       if (c.place !== host.dataset.place) continue;
       const el = drawContribution(c);
@@ -1793,6 +1807,11 @@ async function loadContributions() {
       // because the label has no room to explain itself.
       if (c.note) el.title = c.note;
       host.appendChild(el);
+      added = true;
+    }
+
+    if (added && host.querySelector('[data-place]')) {
+      fillPlaces(host, list, depth + 1);
     }
   }
 }
