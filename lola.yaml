@@ -29,6 +29,9 @@ plugins:
   # health serves a path of its own, so something outside the harness can ask
   # what is running. It is a plugin that owns an address rather than a control.
   - health
+  # composer owns the act of sending: the form posts here, and this hands the
+  # message to the run seam rather than the page doing either.
+  - composer
   # keep remembers choices between runs — the model, the mode, and anything a
   # future plugin wants kept. Without it, settings live in memory and are gone
   # when the harness stops.

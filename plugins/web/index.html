@@ -2073,7 +2073,7 @@ form.addEventListener('submit', async (e) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ line: text }),
       })
-    : await fetch('/api/send', {
+    : await fetch('/api/composer/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text }),
