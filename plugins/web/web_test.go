@@ -77,7 +77,7 @@ func TestThePageIsServed(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"<title>Lola</title>", "--accent:", "/api/events", "/api/send"} {
+	for _, want := range []string{"<title>Lola</title>", "--accent:", "/api/events", "/api/composer/send"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page should contain %q", want)
 		}

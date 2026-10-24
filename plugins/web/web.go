@@ -390,7 +390,37 @@ func (u *ui) send(w http.ResponseWriter, r *http.Request) {
 // anything in the tree that wants the harness to do something asks for this
 // capability instead of assembling a provider, a model and a loop by hand.
 func (p *Plugin) Do(ctx context.Context, task string, onStep func(tool, args string)) (string, error) {
-	return p.theUI().do(ctx, task, onStep)
+	u := p.theUI()
+
+	// The run seam takes the same route the page's own send takes, narrating
+	// each stage to whoever is watching, so a task started by a plugin looks
+	// exactly like a task started by a person at the keyboard.
+	u.mu.Lock()
+	if u.busy {
+		u.mu.Unlock()
+		return "", fmt.Errorf("web: already running")
+	}
+	u.busy = true
+	u.mu.Unlock()
+
+	u.broadcast(event{Kind: "user", Text: task})
+	u.broadcast(event{Kind: "busy", Busy: true})
+	defer func() {
+		u.mu.Lock()
+		u.busy = false
+		u.mu.Unlock()
+		u.broadcast(event{Kind: "busy", Busy: false})
+	}()
+
+	answer, err := u.do(ctx, task, onStep)
+	if err != nil {
+		u.broadcast(event{Kind: "error", Text: err.Error()})
+		return "", err
+	}
+
+	u.broadcast(event{Kind: "answer", Text: answer})
+	u.broadcast(event{Kind: "sessions"})
+	return answer, nil
 }
 
 // do drives one task and reports it as it goes. The page's own send handler
