@@ -548,6 +548,17 @@ select.chip:hover { color: var(--ink); background: var(--panel); border-color: v
 .msg.you th, .msg.you td { border-color: rgba(255, 255, 255, 0.28); }
 .msg.you th { background: rgba(255, 255, 255, 0.12); }
 
+/* A contribution is wrapped in a span so the page can find it again and clear
+   it. That wrapper is not part of the design: taking it out of the layout means
+   a fragment lays itself out against the place it was drawn into, rather than
+   against an inline span that shrinks to its own text. */
+[data-contribution] { display: contents; }
+
+/* The place the composer is drawn into has to be a block, or the card inside it
+   measures itself against an inline span instead of the footer and shrinks to
+   the width of its own text. */
+[data-place="composer"] { display: block; width: 100%; }
+
 /* The composer is a card: the input and the send button live inside one raised
    surface rather than sitting in a bar welded to the bottom of the window. */
 #composer {
@@ -587,7 +598,7 @@ select.chip:hover { color: var(--ink); background: var(--panel); border-color: v
 
 #modelPick:hover { color: var(--ink); }
 
-#input {
+#composer textarea {
   flex: 1;
   resize: none;
   min-height: 34px;
@@ -602,7 +613,7 @@ select.chip:hover { color: var(--ink); background: var(--panel); border-color: v
   outline: none;
 }
 
-#input::placeholder { color: var(--muted); }
+#composer textarea::placeholder { color: var(--muted); }
 
 /* A round arrow: it is a go button, not a sentence. */
 #send {
