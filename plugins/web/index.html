@@ -1515,7 +1515,7 @@ function selectPane(which) {
 async function drawPlugins() {
   let data;
   try {
-    data = await (await fetch('/api/plugins')).json();
+    data = await (await fetch('/api/tree')).json();
   } catch {
     data = { mounted: [], available: [] };
   }
@@ -1544,7 +1544,7 @@ async function drawPlugins() {
 
     sw.addEventListener('click', async () => {
       sw.disabled = true;
-      const res = await fetch('/api/plugins/set', {
+      const res = await fetch('/api/tree/set', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, on: !on }),

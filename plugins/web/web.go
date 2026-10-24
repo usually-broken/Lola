@@ -190,7 +190,6 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/send", u.send)
 	mux.HandleFunc("/api/sessions", u.sessions)
 	mux.HandleFunc("/api/command", u.command)
-	mux.HandleFunc("/api/plugins", u.pluginsGet)
 	mux.HandleFunc("/api/panes", u.panesGet)
 	mux.HandleFunc("/api/contributions", u.contributionsGet)
 	mux.HandleFunc("/api/contribution/set", u.contributionSet)
@@ -200,7 +199,6 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/providers/set", u.providersSet)
 	mux.HandleFunc("/api/providers/add", u.providersAdd)
 	mux.HandleFunc("/api/providers/remove", u.providersRemove)
-	mux.HandleFunc("/api/plugins/set", u.pluginsSet)
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
 	mux.HandleFunc("/api/commands", u.commandsList)
@@ -674,12 +672,32 @@ func (u *ui) contributionsGet(w http.ResponseWriter, r *http.Request) {
 	// here rather than handed to the page, which would have nowhere to draw it
 	// and no way to say so. The page cannot report anything, so this is where
 	// the saying happens.
+	// A plugin that has been unmounted offered its contributions once, and the
+	// registry keeps them. Left alone, a switch flipped off leaves its chip
+	// behind, and flipped on again draws a second — so only what a mounted
+	// plugin offered is sent, and only once per name.
+	mounted := map[string]bool{}
+	if u.tree != nil {
+		for _, name := range u.tree.Mounted() {
+			mounted[name] = true
+		}
+	}
+
+	seen := map[string]bool{}
 	kept := make([]plugin.Contribution, 0)
 	for _, c := range u.contributions.All() {
 		if !knowsPlace(c.Place) {
 			u.reportUnplaced(c)
 			continue
 		}
+		if u.tree != nil && !mounted[c.Owner] {
+			continue
+		}
+		key := c.Owner + "/" + c.Name
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		kept = append(kept, c)
 	}
 
@@ -785,65 +803,6 @@ func (u *ui) reportUnplaced(c plugin.Contribution) {
 type pluginsResponse struct {
 	Mounted   []string `json:"mounted"`
 	Available []string `json:"available"`
-}
-
-// pluginsGet reports what the harness is made of, and what else could be in it.
-func (u *ui) pluginsGet(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	if u.tree == nil {
-		_, _ = w.Write([]byte(`{"mounted":[],"available":[]}`))
-		return
-	}
-	_ = json.NewEncoder(w).Encode(pluginsResponse{
-		Mounted:   u.tree.Mounted(),
-		Available: u.tree.Available(),
-	})
-}
-
-type pluginSetRequest struct {
-	Name string `json:"name"`
-	On   bool   `json:"on"`
-}
-
-// pluginsSet mounts or unmounts one plugin while the harness is running.
-//
-// The change applies to the running tree only: the config file is not
-// rewritten here, so flipping a switch cannot quietly change what starts up
-// next time. That is a separate, deliberate action.
-func (u *ui) pluginsSet(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
-		return
-	}
-	if u.tree == nil {
-		http.Error(w, "web: the plugin tree is not available", http.StatusServiceUnavailable)
-		return
-	}
-
-	var req pluginSetRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "web: bad request", http.StatusBadRequest)
-		return
-	}
-	if req.Name == "" {
-		http.Error(w, "web: no plugin named", http.StatusBadRequest)
-		return
-	}
-
-	var err error
-	if req.On {
-		err = u.tree.Mount(req.Name)
-	} else {
-		err = u.tree.Unmount(req.Name)
-	}
-	if err != nil {
-		http.Error(w, "web: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	u.broadcast(event{Kind: "plugins"})
-	u.broadcast(event{Kind: "state"})
-	w.WriteHeader(http.StatusAccepted)
 }
 
 // --- approvals ------------------------------------------------------------

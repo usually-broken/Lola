@@ -32,6 +32,8 @@ plugins:
   # composer owns the act of sending: the form posts here, and this hands the
   # message to the run seam rather than the page doing either.
   - composer
+  # tree is the list of what is in the tree, and the switches that change it.
+  - tree
   # keep remembers choices between runs — the model, the mode, and anything a
   # future plugin wants kept. Without it, settings live in memory and are gone
   # when the harness stops.
