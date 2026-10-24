@@ -24,17 +24,22 @@ import (
 
 func init() {
 	plugin.Register("composer", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{routes: d.Routes, tree: d.Plugins}, nil
+		return &Plugin{routes: d.Routes, tree: d.Plugins, contributions: d.Contributions}, nil
 	})
 }
 
 // Path is where a message is handed over.
 const Path = "/api/composer/send"
 
-// Plugin answers at Path with somewhere to run a task.
+// PlaceInPage is where the box is drawn.
+const PlaceInPage = "composer"
+
+// Plugin answers at Path with somewhere to run a task, and draws the box that
+// posts to it.
 type Plugin struct {
-	routes *routes.Registry
-	tree   plugin.Plugins
+	routes        *routes.Registry
+	tree          plugin.Plugins
+	contributions plugin.Contributions
 }
 
 // Name identifies this plugin.
@@ -43,6 +48,18 @@ func (p *Plugin) Name() string { return "composer" }
 // Setup offers the path, and says so plainly when there is nowhere to run a
 // task from — a page that posts into nothing is worse than a page that cannot.
 func (p *Plugin) Setup() (func() error, error) {
+	// The box is drawn into the place the page keeps for it, and built when it
+	// is asked for so the model it shows is the model now.
+	if p.contributions != nil {
+		p.contributions.Add(plugin.Contribution{
+			Place: PlaceInPage,
+			Kind:  plugin.KindFragment,
+			Name:  "composer",
+			Label: "Composer",
+			Draw:  p.draw,
+		})
+	}
+
 	if p.routes == nil {
 		return func() error { return nil }, nil
 	}
@@ -50,6 +67,24 @@ func (p *Plugin) Setup() (func() error, error) {
 		return nil, err
 	}
 	return func() error { return nil }, nil
+}
+
+// draw is the box itself: a field, a place for other plugins' controls, and the
+// model picker and send arrow where they have always been.
+//
+// It borrows the page's id because that is the hook its stylesheet already uses.
+// That is the one place this plugin knows a frontend's business, and it is
+// cheaper than teaching both a new name today.
+func (p *Plugin) draw() string {
+	return `<form id="composer" data-composer action="` + Path + `">
+  <textarea name="text" rows="1" placeholder="Fire away…" autofocus></textarea>
+  <div class="tools">
+    <span data-place="composer-tools"></span>
+    <span class="grow"></span>
+    <select id="modelPick" title="Model"></select>
+    <button id="send" type="submit" title="Send">&#8593;</button>
+  </div>
+</form>`
 }
 
 // serve takes a message and starts a task with it.

@@ -131,20 +131,30 @@ func TestAMissingPlaceIsSaidOutLoudOnce(t *testing.T) {
 	}
 }
 
-// Every place this interface claims to have must have somewhere in the page to
-// put it. Without this, the list here and the markers in the page drift apart
-// and a contribution goes missing with nothing to show for it.
+// Every place this interface claims to have must have somewhere to go. A place
+// either has a marker in the page, or it arrives inside a fragment drawn into a
+// place the page does have — the composer's own controls now travel with the
+// box rather than sitting in the page.
 func TestEveryPlaceHasSomewhereInThePage(t *testing.T) {
 	page, err := assets.ReadFile("index.html")
 	if err != nil {
 		t.Fatalf("could not read the page: %v", err)
 	}
 
+	insideFragments := map[string]string{
+		"composer-tools": "composer",
+	}
+
 	for _, place := range places {
 		marker := `data-place="` + place + `"`
-		if !strings.Contains(string(page), marker) {
-			t.Errorf("the interface claims place %q but the page has no %s", place, marker)
+		if strings.Contains(string(page), marker) {
+			continue
 		}
+		if host, ok := insideFragments[place]; ok &&
+			strings.Contains(string(page), `data-place="`+host+`"`) {
+			continue
+		}
+		t.Errorf("the interface claims place %q but nothing in the page can hold it", place)
 	}
 }
 

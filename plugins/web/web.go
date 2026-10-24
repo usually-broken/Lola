@@ -735,10 +735,13 @@ func (u *ui) contributionSet(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "web: no contribution called "+req.Name, http.StatusBadRequest)
 }
 
-// places are the spots this interface can put a contribution in. Each one has
-// a marker in the page, and a test checks that it does, so this list and the
-// markers cannot drift apart.
-var places = []string{"above-composer", "composer-tools"}
+// places are the spots this interface will draw a plugin's offering into. A
+// contribution that names anything else is refused rather than guessed at, so a
+// typo shows up in the log instead of vanishing.
+//
+// "composer" is the box itself: the place the page keeps for whoever draws the
+// field you type into.
+var places = []string{"above-composer", "composer-tools", "composer"}
 
 // knowsPlace says whether this interface has somewhere to put a contribution.
 func knowsPlace(place string) bool {
