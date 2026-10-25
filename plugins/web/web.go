@@ -28,7 +28,6 @@ import (
 	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
-	"github.com/usually-broken/lola/core/providers"
 	"github.com/usually-broken/lola/core/routes"
 	"github.com/usually-broken/lola/core/session"
 )
@@ -1124,16 +1123,10 @@ func (u *ui) modesSet(w http.ResponseWriter, r *http.Request) {
 
 // --- providers ------------------------------------------------------------
 
-// switchable is the provider in use, when it can say what else there is and
-// change which one is being used. A single-endpoint provider cannot, and that
-// isn't an error: the page just gets an empty list and shows no control.
-type switchable interface {
-	All() []providers.Entry
-	Current() string
-	Set(name string) error
-	Add(sp providers.Spec) (providers.Entry, error)
-	Remove(name string) error
-}
+// router is where model calls go, when whatever is in use can say what else
+// there is and change which one is being used. A single-endpoint provider
+// cannot, and that isn't an error: the page gets an empty list and no control.
+type router = plugin.Router
 
 // providerRow is one endpoint, for the control that switches them.
 type providerRow struct {
@@ -1151,14 +1144,13 @@ type providerRow struct {
 func (u *ui) providersGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	sw, ok := u.rt.Provider.(switchable)
+	sw, ok := u.rt.Provider.(router)
 	if !ok {
 		_, _ = w.Write([]byte("[]"))
 		return
 	}
 
-	current := sw.Current()
-	all := sw.All()
+	all := sw.List()
 
 	rows := make([]providerRow, 0, len(all))
 	for _, e := range all {
@@ -1166,7 +1158,7 @@ func (u *ui) providersGet(w http.ResponseWriter, r *http.Request) {
 			Name:    e.Name,
 			URL:     e.URL,
 			KeyFrom: e.KeyFrom,
-			Current: e.Name == current,
+			Current: e.Current,
 		})
 	}
 	_ = json.NewEncoder(w).Encode(rows)
@@ -1187,7 +1179,7 @@ func (u *ui) providersSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sw, ok := u.rt.Provider.(switchable)
+	sw, ok := u.rt.Provider.(router)
 	if !ok {
 		http.Error(w, "web: the provider in use cannot be switched", http.StatusServiceUnavailable)
 		return
@@ -1200,7 +1192,7 @@ func (u *ui) providersSet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	known := false
-	for _, e := range sw.All() {
+	for _, e := range sw.List() {
 		if e.Name == req.Name {
 			known = true
 			break
@@ -1211,7 +1203,7 @@ func (u *ui) providersSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := sw.Set(req.Name); err != nil {
+	if err := sw.Choose(req.Name); err != nil {
 		http.Error(w, "web: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1239,7 +1231,7 @@ func (u *ui) providersAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sw, ok := u.rt.Provider.(switchable)
+	sw, ok := u.rt.Provider.(router)
 	if !ok {
 		http.Error(w, "web: the provider in use cannot be changed", http.StatusServiceUnavailable)
 		return
@@ -1255,8 +1247,7 @@ func (u *ui) providersAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := sw.Add(providers.Spec{Name: req.Name, URL: req.URL, Key: req.Key})
-	if err != nil {
+	if err := sw.Add(plugin.ProviderSpec{Name: req.Name, URL: req.URL, Key: req.Key}); err != nil {
 		http.Error(w, "web: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1265,11 +1256,7 @@ func (u *ui) providersAdd(w http.ResponseWriter, r *http.Request) {
 	u.broadcast(event{Kind: "state"})
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(providerRow{
-		Name:    entry.Name,
-		URL:     entry.URL,
-		KeyFrom: entry.KeyFrom,
-	})
+	_ = json.NewEncoder(w).Encode(providerRow{Name: req.Name, URL: req.URL})
 }
 
 type providerRemoveRequest struct {
@@ -1285,7 +1272,7 @@ func (u *ui) providersRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sw, ok := u.rt.Provider.(switchable)
+	sw, ok := u.rt.Provider.(router)
 	if !ok {
 		http.Error(w, "web: the provider in use cannot be changed", http.StatusServiceUnavailable)
 		return
@@ -1298,7 +1285,7 @@ func (u *ui) providersRemove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	known := false
-	for _, e := range sw.All() {
+	for _, e := range sw.List() {
 		if e.Name == req.Name {
 			known = true
 			break

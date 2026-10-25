@@ -31,7 +31,6 @@ import (
 
 	"github.com/usually-broken/lola/core/modes"
 	"github.com/usually-broken/lola/core/panes"
-	"github.com/usually-broken/lola/core/providers"
 	"github.com/usually-broken/lola/core/registry/config"
 )
 
@@ -319,25 +318,25 @@ func main() {
 	// Where model calls go, decided once for every way of running: the flag if
 	// it was given, so an experiment needs no config edit, and otherwise the
 	// config file, where the first endpoint listed is the one we start on.
-	specs := make([]providers.Spec, 0, len(cfg.Providers))
+	specs := make([]plugin.ProviderSpec, 0, len(cfg.Providers))
 	for _, p := range cfg.Providers {
-		specs = append(specs, providers.Spec{Name: p.Name, URL: p.URL, Key: p.Key})
+		specs = append(specs, plugin.ProviderSpec{Name: p.Name, URL: p.URL, Key: p.Key})
 	}
 	if *baseURL != "" {
-		specs = []providers.Spec{{Name: "command line", URL: *baseURL}}
+		specs = []plugin.ProviderSpec{{Name: "command line", URL: *baseURL}}
 	}
 	if len(specs) == 0 {
-		specs = []providers.Spec{{Name: "local", URL: providers.DefaultURL}}
+		specs = []plugin.ProviderSpec{{Name: "local", URL: "http://127.0.0.1:11434/v1"}}
 	}
 
 	// Providers added from an interface are kept in the harness home, not in the
 	// repo, so nothing written by clicking a button can end up in a commit. The
 	// config file wins where both name the same provider.
 	savedCfg, err := config.Load(home.ProvidersPath())
-	var saved []providers.Spec
+	var saved []plugin.ProviderSpec
 	if err == nil {
 		for _, p := range savedCfg.Providers {
-			saved = append(saved, providers.Spec{Name: p.Name, URL: p.URL, Key: p.Key})
+			saved = append(saved, plugin.ProviderSpec{Name: p.Name, URL: p.URL, Key: p.Key})
 		}
 	}
 	for _, sp := range saved {
@@ -353,26 +352,23 @@ func main() {
 		}
 	}
 
-	entries, err := providers.Entries(specs)
-	if err != nil {
-		log.Fatalf("%v", err)
-	}
-	// The model adapter comes out of the tree too, so nothing here has to know
-	// which adapter is mounted, or that there is one, beyond the fact that
-	// something in there can build a provider.
+	// The model adapter comes out of the tree, so nothing here has to know which
+	// adapter is mounted, or that there is one, beyond the fact that something in
+	// there can build a provider.
 	adapter, ok := plugin.Find[llm.Adapter](control)
 	if !ok {
 		log.Fatalf("no model adapter mounted: nothing in the tree can build a provider — add one to %s", *configPath)
 	}
-	modelCalls, err := providers.New(func(e providers.Entry, key string) llm.Provider {
-		return adapter.ProviderFor(e.URL, key)
-	}, entries...)
-	if err != nil {
+
+	// And where calls go comes out of the tree too: which endpoints exist, and
+	// what shape any of them speaks, is a plugin's business.
+	modelCalls, ok := plugin.Find[plugin.Router](control)
+	if !ok {
+		log.Fatalf("no llmrouter mounted: nothing in the tree can send a model call — add one to %s", *configPath)
+	}
+	if err := modelCalls.Seed(specs, saved, home.ProvidersPath(), adapter); err != nil {
 		log.Fatalf("%v", err)
 	}
-
-	// Where a provider added while the harness runs gets saved.
-	modelCalls.Keep(providers.NewStore(home.ProvidersPath(), saved))
 
 	// The store sessions are kept in comes out of the tree, so the loop, the
 	// frontends and this command line all read the same files through the same

@@ -12,6 +12,8 @@ plugins:
   - standard
   - greet
   - openai
+  # llmrouter is where model calls go: the endpoints, and which one is in force.
+  - llmrouter
   # sessions owns the folder sessions live in and hands out the store. Without
   # it mounted, nothing is saved: the loop and the interfaces ask the tree for a
   # store rather than building their own.

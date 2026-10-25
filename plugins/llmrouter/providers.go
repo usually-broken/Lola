@@ -10,7 +10,7 @@
 // Keys never live here. An entry names an endpoint and the environment variable
 // its key comes from, and the key is read at the moment a call is made. So no
 // key is ever written into a config file, handed to a page, or listed anywhere.
-package providers
+package llmrouter
 
 import (
 	"context"
