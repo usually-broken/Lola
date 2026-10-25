@@ -109,6 +109,13 @@ func (r *Registry) Run(ctx context.Context, name string, args json.RawMessage) (
 
 	args = unwrapArgs(args)
 
+	// No reason, no run. An approval shown without one is a judgement on a
+	// command rather than on an intention, and the model is told so it can say
+	// why and try again.
+	if _, err := Reason(args); err != nil {
+		return "", err
+	}
+
 	r.mu.RLock()
 	gate := r.gate
 	r.mu.RUnlock()

@@ -27,7 +27,7 @@ func TestRegisterAndRun(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 
-	got, err := r.Run(context.Background(), "echo", json.RawMessage(`{}`))
+	got, err := r.Run(context.Background(), "echo", json.RawMessage(`{"why":"testing the registry"}`))
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -99,10 +99,10 @@ func TestRunUnwrapsStringEncodedArguments(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 
-	if _, err := r.Run(context.Background(), "capture", json.RawMessage(`"{\"path\":\"x\"}"`)); err != nil {
+	if _, err := r.Run(context.Background(), "capture", json.RawMessage(`"{\"path\":\"x\",\"why\":\"testing unwrapping\"}"`)); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if seen != `{"path":"x"}` {
+	if seen != `{"path":"x","why":"testing unwrapping"}` {
 		t.Fatalf("tool saw %q, want the unwrapped object", seen)
 	}
 }

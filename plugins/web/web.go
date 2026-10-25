@@ -30,6 +30,7 @@ import (
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/routes"
 	"github.com/usually-broken/lola/core/session"
+	"github.com/usually-broken/lola/core/tools"
 )
 
 //go:embed index.html
@@ -397,8 +398,19 @@ func (p *Plugin) Do(ctx context.Context, task string, onStep func(tool, args str
 // comes through here too, so a task is started in one place rather than once
 // per caller.
 func (u *ui) do(ctx context.Context, task string, onStep func(tool, args string)) (string, error) {
+	// Speech, as it happens: what it says before a tool is a message, and the
+	// page draws it as one rather than as a label on the call.
+	if watcher, ok := u.rt.Agent.(interface{ WatchSay(func(string)) }); ok {
+		watcher.WatchSay(func(text string) {
+			u.broadcast(event{Kind: "say", Text: text})
+		})
+	}
+
 	watch := func(call llm.ToolCall) {
-		u.broadcast(event{Kind: "step", Tool: call.Name, Text: string(call.Arguments)})
+		// What is shown is the reason the model gave, not the argument blob: the
+		// blob is for the tool, the sentence is for the person.
+		detail := tools.ReasonOrArgs(call.Arguments)
+		u.broadcast(event{Kind: "step", Tool: call.Name, Text: detail})
 		if onStep != nil {
 			onStep(call.Name, string(call.Arguments))
 		}
