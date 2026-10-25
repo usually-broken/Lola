@@ -1632,24 +1632,33 @@ async function drawPlugins() {
 }
 
 async function openSettings(which) {
-  let s;
+  // The panel opens even when nothing is offering settings. A panel that holds
+  // the switches must never be shut out by one of the things it can switch off:
+  // turning settings off used to lock the drawer that turns it back on.
+  let s = null;
   try {
     s = await (await fetch('/api/settings')).json();
   } catch {
-    return;
+    s = null;
   }
 
-  await loadModelList();
-  fillModels(s.model);
-  document.getElementById('setSource').value = s.source || '';
+  if (s) {
+    await loadModelList();
+    fillModels(s.model);
+    document.getElementById('setSource').value = s.source || '';
 
-  workspaceDraft = (s.workspace || []).slice();
-  guardDraft = {
-    protected: (s.protected || []).slice(),
-    gated: (s.gated || []).slice(),
-    dangerous: (s.dangerous || []).slice(),
-  };
-  redrawRows();
+    workspaceDraft = (s.workspace || []).slice();
+    guardDraft = {
+      protected: (s.protected || []).slice(),
+      gated: (s.gated || []).slice(),
+      dangerous: (s.dangerous || []).slice(),
+    };
+    redrawRows();
+  } else {
+    // Say it plainly where the fields live, rather than showing stale values.
+    document.getElementById('setSource').value = '';
+    document.getElementById('setSource').placeholder = 'settings are not available — nothing is offering them';
+  }
 
   saveNote.textContent = '';
   sheet.hidden = false;

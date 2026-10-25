@@ -71,6 +71,10 @@ type Deps struct {
 	// offering conversations, which a plugin listing them should say plainly
 	// rather than pretend is an empty list.
 	Sessions Sessions
+
+	// Settings is what the harness is set to, for a screen that offers to
+	// change it. Nil means nothing is offering settings.
+	Settings Settings
 }
 
 // Pane is a panel a plugin contributes to the interface: where it goes, what

@@ -37,6 +37,8 @@ plugins:
   # sessionlist serves the list of conversations, so the page does not have to
   # know what a saved conversation looks like.
   - sessionlist
+  # settingsscreen reads and changes what the harness is set to.
+  - settingsscreen
   # keep remembers choices between runs — the model, the mode, and anything a
   # future plugin wants kept. Without it, settings live in memory and are gone
   # when the harness stops.
