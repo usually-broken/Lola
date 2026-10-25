@@ -1015,39 +1015,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 <div id="settings" class="overlay" hidden>
   <div class="sheet wide">
     <div class="nav">
-      <button type="button" data-pane="general" class="active">General</button>
       <button type="button" data-pane="permissions">Permissions</button>
       <button type="button" data-pane="plugins">Plugins</button>
       <button type="button" data-pane="providers">Providers</button>
     </div>
 
     <div class="pane">
-      <div id="pane-general">
-        <h2>General</h2>
-
-        <div class="field">
-          <div class="label">Model</div>
-          <div class="why">Which model tasks run against.</div>
-          <select id="setModel"></select>
-        </div>
-
-        <div class="field">
-          <div class="label">Workspace</div>
-          <div class="why">Directories the file tools may touch. Anything outside them is refused.</div>
-          <div class="rows" id="wsRows"></div>
-          <div class="addrow">
-            <input id="wsAdd" type="text" placeholder="~/somewhere" spellcheck="false">
-            <button id="wsAddBtn" type="button">Add</button>
-          </div>
-        </div>
-
-        <div class="field">
-          <div class="label">Source</div>
-          <div class="why">Where your own code lives, so editing it needs approval.</div>
-          <input id="setSource" type="text" spellcheck="false" placeholder="not set">
-        </div>
-      </div>
-
       <div id="pane-permissions" hidden>
         <h2>Permissions</h2>
         <div class="why">What the agent may do without asking. Checked in code before any tool call runs.</div>
@@ -1473,6 +1446,7 @@ function fillModels(current) {
 // A list of removable rows, rather than a box of text to edit by hand.
 function drawRows(id, items, onRemove) {
   const box = document.getElementById(id);
+  if (!box) return;   // a section may own this list, and may not be mounted
   box.innerHTML = '';
   if (!items.length) {
     const r = document.createElement('div');
@@ -1511,22 +1485,36 @@ function redrawRows() {
 function adder(inputId, btnId, apply) {
   const go = () => {
     const el = document.getElementById(inputId);
+    if (!el) return;
     const v = el.value.trim();
     if (!v) return;
     apply(v);
     el.value = '';
     redrawRows();
   };
-  document.getElementById(btnId).addEventListener('click', go);
-  document.getElementById(inputId).addEventListener('keydown', (e) => {
+
+  const btn = document.getElementById(btnId);
+  const box = document.getElementById(inputId);
+  if (!btn || !box) return;   // not on the page (yet): a section may bring it
+  if (btn.dataset.wired === 'yes') return;
+
+  btn.dataset.wired = 'yes';
+  btn.addEventListener('click', go);
+  box.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); go(); }
   });
 }
 
-adder('wsAdd', 'wsAddBtn', (v) => workspaceDraft.push(v));
-adder('protectedAdd', 'protectedAddBtn', (v) => guardDraft.protected.push(v));
-adder('gatedAdd', 'gatedAddBtn', (v) => guardDraft.gated.push(v));
-adder('dangerousAdd', 'dangerousAddBtn', (v) => guardDraft.dangerous.push(v));
+// Sections are injected after load, so their Add buttons are wired when they
+// arrive rather than once at startup.
+function wireAdders() {
+  adder('wsAdd', 'wsAddBtn', (v) => workspaceDraft.push(v));
+  adder('protectedAdd', 'protectedAddBtn', (v) => guardDraft.protected.push(v));
+  adder('gatedAdd', 'gatedAddBtn', (v) => guardDraft.gated.push(v));
+  adder('dangerousAdd', 'dangerousAddBtn', (v) => guardDraft.dangerous.push(v));
+}
+
+wireAdders();
 
 function selectPane(which) {
   for (const b of sheet.querySelectorAll('.nav button')) {
@@ -1539,13 +1527,13 @@ function selectPane(which) {
   if (which === 'providers') drawProviders();
 }
 
+let firstSectionKey = null;
+
 // --- sections offered by plugins -------------------------------------------
 //
 // A section says which settings it edits; the panel draws them with the same
 // markup as its own fields, so a section from a plugin looks like the panel it
 // appears in. Markup from a plugin looked like a different program.
-
-let firstSectionKey = null;
 
 function slugOf(title) {
   return 's-' + title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -1561,7 +1549,7 @@ async function drawSections() {
 
   const nav = sheet.querySelector('.nav');
   const holder = sheet.querySelector('.pane');
-  const mine = (panes || []).filter((p) => p.slot === 'settings' && (p.fields || []).length);
+  const mine = (panes || []).filter((p) => p.slot === 'settings' && (p.body || (p.fields || []).length));
 
   // Anything offered earlier and not offered now goes, tab and panel: a section
   // switched off must leave nothing behind.
@@ -1573,11 +1561,6 @@ async function drawSections() {
     if (!keep.has(s.id.replace('pane-', ''))) s.remove();
   }
 
-  // display, not hidden: the tab strip styles its buttons, which beats [hidden].
-  const replacesGeneral = mine.some((p) => p.title === 'General');
-  const ownTab = nav.querySelector('[data-pane="general"]');
-  if (ownTab) ownTab.style.display = replacesGeneral ? 'none' : '';
-
   for (const pane of mine) {
     const key = slugOf(pane.title);
 
@@ -1587,9 +1570,8 @@ async function drawSections() {
       b.dataset.pane = key;
       b.textContent = pane.title;
       b.addEventListener('click', () => selectPane(key));
-      const same = nav.querySelector('[data-pane="' + pane.title.toLowerCase() + '"]');
-      if (same) nav.insertBefore(b, same);
-      else nav.appendChild(b);
+      // Sections sit first: General is the panel General is opened on.
+      nav.insertBefore(b, nav.firstElementChild);
     }
 
     let section = document.getElementById('pane-' + key);
@@ -1600,151 +1582,21 @@ async function drawSections() {
       holder.appendChild(section);
     }
 
-    await renderSection(section, pane);
+    if (section.dataset.drawn !== pane.title + (pane.body || '').length) {
+      renderSection(section, pane);
+      section.dataset.drawn = pane.title + (pane.body || '').length;
+    }
     if (!firstSectionKey) firstSectionKey = key;
   }
 }
 
-// renderSection draws a section's fields with the panel's own markup: the same
-// .field, .label and .why the page uses, and the same rows-with-add for a list.
-async function renderSection(section, pane) {
-  let values = {};
-  try {
-    values = await (await fetch('/api/settings')).json();
-  } catch {
-    values = {};
-  }
-
-  let models = [];
-  try {
-    models = await (await fetch('/api/models')).json();
-  } catch {
-    models = [];
-  }
-
-  section.innerHTML = '';
-  const head = document.createElement('h2');
-  head.textContent = pane.title;
-  section.appendChild(head);
-
-  for (const f of pane.fields || []) {
-    const field = document.createElement('div');
-    field.className = 'field';
-
-    const label = document.createElement('div');
-    label.className = 'label';
-    label.textContent = f.label || f.key;
-    field.appendChild(label);
-
-    if (f.why) {
-      const why = document.createElement('div');
-      why.className = 'why';
-      why.textContent = f.why;
-      field.appendChild(why);
-    }
-
-    const kind = f.kind || 'text';
-
-    if (kind === 'select') {
-      const sel = document.createElement('select');
-      sel.dataset.key = f.key;
-      const opts = (f.options && f.options.length) ? f.options : models.concat(values[f.key] ? [values[f.key]] : []);
-      for (const o of Array.from(new Set(opts))) {
-        const opt = document.createElement('option');
-        opt.value = o;
-        opt.textContent = o;
-        sel.appendChild(opt);
-      }
-      if (values[f.key]) sel.value = values[f.key];
-      field.appendChild(sel);
-    } else if (kind === 'list') {
-      const rows = document.createElement('div');
-      rows.className = 'rows';
-
-      const add = (value) => {
-        const row = document.createElement('div');
-        row.className = 'row';
-
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.value = value || '';
-        input.spellcheck = false;
-        input.dataset.key = f.key;
-        row.appendChild(input);
-
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.textContent = '×';
-        del.addEventListener('click', () => row.remove());
-        row.appendChild(del);
-
-        rows.appendChild(row);
-      };
-
-      for (const v of (values[f.key] || [])) add(v);
-      field.appendChild(rows);
-
-      const addrow = document.createElement('div');
-      addrow.className = 'addrow';
-      const box = document.createElement('input');
-      box.type = 'text';
-      box.placeholder = f.placeholder || '~/somewhere';
-      box.spellcheck = false;
-      const addBtn = document.createElement('button');
-      addBtn.type = 'button';
-      addBtn.textContent = 'Add';
-      addBtn.addEventListener('click', () => {
-        if (!box.value.trim()) return;
-        add(box.value.trim());
-        box.value = '';
-      });
-      addrow.appendChild(box);
-      addrow.appendChild(addBtn);
-      field.appendChild(addrow);
-    } else {
-      const input = document.createElement('input');
-      input.type = 'text';
-      input.dataset.key = f.key;
-      input.spellcheck = false;
-      input.placeholder = f.placeholder || 'not set';
-      if (typeof values[f.key] === 'string') input.value = values[f.key];
-      field.appendChild(input);
-    }
-
-    section.appendChild(field);
-  }
-
-  const save = document.createElement('button');
-  save.type = 'button';
-  save.className = 'save';
-  save.textContent = 'Save changes';
-  save.addEventListener('click', () => saveSection(section, save));
-  section.appendChild(save);
-}
-
-async function saveSection(section, save) {
-  const patch = {};
-
-  for (const el of section.querySelectorAll('[data-key]')) {
-    if (el.closest('.rows')) continue;              // lists are collected below
-    patch[el.dataset.key] = el.value;
-  }
-  for (const rows of section.querySelectorAll('.rows')) {
-    const key = rows.querySelector('[data-key]') && rows.querySelector('[data-key]').dataset.key;
-    if (!key) continue;
-    patch[key] = Array.from(rows.querySelectorAll('[data-key]')).map((i) => i.value.trim()).filter(Boolean);
-  }
-
-  const res = await fetch('/api/settings/set', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(patch),
-  });
-
-  save.textContent = res.ok ? 'Saved' : 'Not saved';
-  if (!res.ok) console.warn(await res.text());
-  setTimeout(() => { save.textContent = 'Save changes'; }, 1500);
-  loadState();
+// renderSection puts a section's markup into its pane. The markup is the panel's
+// own, so it carries the ids the save button and the workspace rows already work
+// on: the behaviour comes with it rather than being rebuilt here.
+function renderSection(section, pane) {
+  section.innerHTML = pane.body || '';
+  wireAdders();
+  redrawRows();
 }
 
 // Every plugin the harness knows about, with a switch, grouped by what kind of
@@ -1856,10 +1708,18 @@ async function openSettings(which) {
     s = null;
   }
 
+  await drawSections();
+
   if (s) {
-    await loadModelList();
-    fillModels(s.model);
-    document.getElementById('setSource').value = s.source || '';
+    try {
+    const hasModel = !!document.getElementById('setModel');
+    if (hasModel) {
+      await loadModelList();
+      fillModels(s.model);
+    }
+
+    const source = document.getElementById('setSource');
+    if (source) source.value = s.source || '';
 
     workspaceDraft = (s.workspace || []).slice();
     guardDraft = {
@@ -1868,16 +1728,22 @@ async function openSettings(which) {
       dangerous: (s.dangerous || []).slice(),
     };
     redrawRows();
+    } catch (e) {
+      // A control owned by a section that is not mounted. The panel still opens.
+      console.warn('settings: some controls are not on the page', e);
+    }
   } else {
     // Say it plainly where the fields live, rather than showing stale values.
-    document.getElementById('setSource').value = '';
-    document.getElementById('setSource').placeholder = 'settings are not available — nothing is offering them';
+    const source = document.getElementById('setSource');
+    if (source) {
+      source.value = '';
+      source.placeholder = 'settings are not available — nothing is offering them';
+    }
   }
 
   saveNote.textContent = '';
   sheet.hidden = false;
-  await drawSections();
-  selectPane(which || firstSectionKey || 'general');
+  selectPane(which || firstSectionKey || 'permissions');
 }
 
 async function saveSettings() {
@@ -1918,7 +1784,7 @@ document.getElementById('newBtn').addEventListener('click', async () => {
   await loadSessions();
   if (field) field.focus();
 });
-document.getElementById('settingsBtn').addEventListener('click', () => openSettings('general'));
+document.getElementById('settingsBtn').addEventListener('click', () => openSettings());
 document.getElementById('setSave').addEventListener('click', saveSettings);
 document.getElementById('setClose').addEventListener('click', () => { sheet.hidden = true; });
 

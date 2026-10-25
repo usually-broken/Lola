@@ -1,8 +1,8 @@
 // Package settingsgeneral is the General section of the settings panel.
 //
-// It describes its fields and the panel draws them in its own style. That is the
-// whole point: a section that supplied its own markup looked like a different
-// program sitting inside this one.
+// This is the panel's own General, lifted out of the page: the same markup, the
+// same classes, the same ids the page's save button already looks for. The page
+// no longer holds a copy, so there is only ever one — which is the whole point.
 package settingsgeneral
 
 import (
@@ -24,8 +24,34 @@ const (
 	Title = "General"
 )
 
-// Plugin contributes the section. It holds nothing: the values belong to the
-// settings seam, and the panel already reads them.
+// body is the panel's own General section. The ids matter: the page's save
+// button and its workspace rows work on them, so the section keeps them and the
+// behaviour comes along with the markup.
+const body = `  <h2>General</h2>
+
+  <div class="field">
+    <div class="label">Model</div>
+    <div class="why">Which model tasks run against.</div>
+    <select id="setModel"></select>
+  </div>
+
+  <div class="field">
+    <div class="label">Workspace</div>
+    <div class="why">Directories the file tools may touch. Anything outside them is refused.</div>
+    <div class="rows" id="wsRows"></div>
+    <div class="addrow">
+      <input id="wsAdd" type="text" placeholder="~/somewhere" spellcheck="false">
+      <button id="wsAddBtn" type="button">Add</button>
+    </div>
+  </div>
+
+  <div class="field">
+    <div class="label">Source</div>
+    <div class="why">Where your own code lives, so editing it needs approval.</div>
+    <input id="setSource" type="text" spellcheck="false" placeholder="not set">
+  </div>`
+
+// Plugin contributes the section.
 type Plugin struct {
 	panes plugin.Panes
 }
@@ -45,33 +71,8 @@ func (p *Plugin) About() plugin.About {
 // Setup offers the section, and takes it back when unmounted.
 func (p *Plugin) Setup() (func() error, error) {
 	if p.panes != nil {
-		p.panes.Add(plugin.Pane{
-			Slot:  Slot,
-			Title: Title,
-			Fields: []plugin.Field{
-				{
-					Key:   "model",
-					Label: "Model",
-					Why:   "Which model tasks run against.",
-					Kind:  "select",
-				},
-				{
-					Key:         "workspace",
-					Label:       "Workspace",
-					Why:         "Directories the file tools may touch. Anything outside them is refused.",
-					Kind:        "list",
-					Placeholder: "~/somewhere",
-				},
-				{
-					Key:         "source",
-					Label:       "Source",
-					Why:         "Where your own code lives, so editing it needs approval.",
-					Placeholder: "not set",
-				},
-			},
-		})
+		p.panes.Add(plugin.Pane{Slot: Slot, Title: Title, Body: body})
 	}
-
 	return func() error {
 		if p.panes != nil {
 			p.panes.Remove(Title)

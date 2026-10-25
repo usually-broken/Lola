@@ -39,6 +39,8 @@ plugins:
   - sessionlist
   # settingsscreen reads and changes what the harness is set to.
   - settingsscreen
+  # settingsgeneral is the General section of the settings panel.
+  - settingsgeneral
   # keep remembers choices between runs — the model, the mode, and anything a
   # future plugin wants kept. Without it, settings live in memory and are gone
   # when the harness stops.

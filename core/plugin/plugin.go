@@ -95,6 +95,11 @@ type Pane struct {
 	// however suits it.
 	Rows []Row `json:"rows,omitempty"`
 
+	// Body is the markup for a panel, when the panel is not made of rows. It is
+	// drawn inside the pane's own container, so the classes it uses are the
+	// frontend's own and it looks like the place it appears in.
+	Body string `json:"body,omitempty"`
+
 	// Fields is a section's controls, described rather than drawn. A frontend
 	// renders them with its own markup, so a section offered by a plugin looks
 	// like the panel it appears in rather than like a form bolted onto it.
