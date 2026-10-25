@@ -28,6 +28,7 @@ import (
 	_ "github.com/usually-broken/lola/plugins/sessionlist"
 	_ "github.com/usually-broken/lola/plugins/sessions"
 	_ "github.com/usually-broken/lola/plugins/settingsgeneral"
+	_ "github.com/usually-broken/lola/plugins/settingspermissions"
 	_ "github.com/usually-broken/lola/plugins/settingsscreen"
 	_ "github.com/usually-broken/lola/plugins/standard"
 	_ "github.com/usually-broken/lola/plugins/tree"

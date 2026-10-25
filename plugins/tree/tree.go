@@ -8,7 +8,9 @@
 package tree
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/usually-broken/lola/core"
@@ -18,7 +20,7 @@ import (
 
 func init() {
 	plugin.Register("tree", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{routes: d.Routes, tree: d.Plugins}, nil
+		return &Plugin{routes: d.Routes, tree: d.Plugins, panes: d.Panes}, nil
 	})
 }
 
@@ -28,12 +30,16 @@ const (
 
 	// SetPath adds one, or takes one out, while the harness runs.
 	SetPath = "/api/tree/set"
+
+	// HTMLPath renders the settings section: the list, grouped, ready to draw.
+	HTMLPath = "/api/tree/html"
 )
 
 // Plugin owns the two paths and holds the tree it acts on.
 type Plugin struct {
 	routes *routes.Registry
 	tree   plugin.Plugins
+	panes  plugin.Panes
 }
 
 // Name identifies this plugin.
@@ -52,6 +58,10 @@ func (p *Plugin) About() plugin.About {
 // to offer; a tree that is not exposed means the paths answer honestly that
 // there is no tree to show, rather than pretending to be empty.
 func (p *Plugin) Setup() (func() error, error) {
+	if p.panes != nil {
+		p.panes.Add(plugin.Pane{Slot: "settings", Title: "Plugins", Order: 30, Source: HTMLPath})
+	}
+
 	if p.routes == nil {
 		return func() error { return nil }, nil
 	}
@@ -61,7 +71,95 @@ func (p *Plugin) Setup() (func() error, error) {
 	if err := p.routes.Handle(SetPath, p.set); err != nil {
 		return nil, err
 	}
-	return func() error { return nil }, nil
+	if err := p.routes.Handle(HTMLPath, p.html); err != nil {
+		return nil, err
+	}
+
+	return func() error {
+		p.routes.Remove(HTMLPath)
+		if p.panes != nil {
+			p.panes.Remove("Plugins")
+		}
+		return nil
+	}, nil
+}
+
+// html draws the section itself: the switches, grouped by what kind of thing
+// each plugin is, with the sentence each plugin gave about itself. It is built
+// here rather than in the page because only the tree knows any of it.
+func (p *Plugin) html(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "tree: this section is a GET", http.StatusMethodNotAllowed)
+		return
+	}
+	if p.tree == nil {
+		http.Error(w, "tree: the plugin tree is not available", http.StatusServiceUnavailable)
+		return
+	}
+
+	rows := p.described(p.tree.Mounted())
+	on := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		on[row.Name] = true
+	}
+	for _, name := range p.tree.Available() {
+		if !on[name] {
+			rows = append(rows, entry{Name: name, Kind: "other"})
+		}
+	}
+
+	order := []string{"ui", "chip", "tool", "keeper", "model", "core", "demo", "other"}
+	grouped := make(map[string][]entry)
+	for _, row := range rows {
+		kind := row.Kind
+		if kind == "" {
+			kind = "other"
+		}
+		known := false
+		for _, k := range order {
+			if k == kind {
+				known = true
+			}
+		}
+		if !known {
+			kind = "other"
+		}
+		grouped[kind] = append(grouped[kind], row)
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+
+	var b bytes.Buffer
+	for _, kind := range order {
+		items := grouped[kind]
+		if len(items) == 0 {
+			continue
+		}
+
+		fmt.Fprintf(&b, "<div class=\"empty\" data-group=\"%s\">%s (%d)</div>", kind, kind, len(items))
+		for _, item := range items {
+			state := ""
+			title := "not mounted — click to add it"
+			onFlag := "0"
+			if on[item.Name] {
+				state = " on"
+				onFlag = "1"
+				title = "mounted — click to take it out"
+			}
+			if item.Vital {
+				title = "this one probably should stay — click anyway to take it out"
+			}
+
+			fmt.Fprintf(&b, "<div class=\"switchrow\"><button type=\"button\" class=\"switch%s\" data-switch=\"%s\" data-on=\"%s\" title=\"%s\"></button><span class=\"switchname\" style=\"font-family:var(--mono);font-size:12.5px\">%s",
+				state, item.Name, onFlag, title, item.Name)
+			if item.What != "" {
+				fmt.Fprintf(&b, "<span class=\"meta\" style=\"display:block;font-size:11px\">%s</span>", item.What)
+			}
+			b.WriteString("</span></div>")
+		}
+	}
+
+	_, _ = w.Write(b.Bytes())
 }
 
 func (p *Plugin) list(w http.ResponseWriter, r *http.Request) {

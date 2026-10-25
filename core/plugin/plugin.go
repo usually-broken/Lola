@@ -91,9 +91,18 @@ type Pane struct {
 	// Title is what the interface labels it.
 	Title string `json:"title"`
 
+	// Order is where it wants to sit among panes in the same slot. Lower comes
+	// first; equal keeps the order they were offered in.
+	Order int `json:"order,omitempty"`
+
 	// Rows is what it shows: label and value pairs the frontend lays out
 	// however suits it.
 	Rows []Row `json:"rows,omitempty"`
+
+	// Source is a path that renders this pane's markup when it is drawn, for a
+	// section whose content changes while the panel is open. Body is for a
+	// section that does not change.
+	Source string `json:"source,omitempty"`
 
 	// Body is the markup for a panel, when the panel is not made of rows. It is
 	// drawn inside the pane's own container, so the classes it uses are the
