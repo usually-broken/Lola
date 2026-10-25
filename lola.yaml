@@ -43,6 +43,8 @@ plugins:
   - settingsgeneral
   # settingspermissions is the Permissions section of the settings panel.
   - settingspermissions
+  # settingsproviders is the Providers section of the settings panel.
+  - settingsproviders
   # keep remembers choices between runs — the model, the mode, and anything a
   # future plugin wants kept. Without it, settings live in memory and are gone
   # when the harness stops.
