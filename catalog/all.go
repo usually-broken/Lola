@@ -36,5 +36,6 @@ import (
 	_ "github.com/usually-broken/lola/plugins/tree"
 	_ "github.com/usually-broken/lola/plugins/tui"
 	_ "github.com/usually-broken/lola/plugins/web"
+	_ "github.com/usually-broken/lola/plugins/websearch"
 	_ "github.com/usually-broken/lola/plugins/writefile"
 )
