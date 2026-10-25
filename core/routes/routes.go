@@ -60,6 +60,25 @@ func (r *Registry) Handle(pattern string, h http.HandlerFunc) error {
 	return nil
 }
 
+// Remove takes a path back, so a plugin that unmounts stops answering on it.
+//
+// Without this the registry only ever grows: a plugin switched off in the
+// running tree keeps serving its path, which reads as a switch that does
+// nothing. Ownership has to be reversible everywhere, or "unmounted" means
+// nothing more than "not listed".
+func (r *Registry) Remove(pattern string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	kept := r.routes[:0]
+	for _, route := range r.routes {
+		if route.Pattern != pattern {
+			kept = append(kept, route)
+		}
+	}
+	r.routes = kept
+}
+
 // All is everything offered, longest pattern first, which is the order they are
 // matched in.
 func (r *Registry) All() []Route {

@@ -25,6 +25,7 @@ import (
 	_ "github.com/usually-broken/lola/plugins/openai"
 	_ "github.com/usually-broken/lola/plugins/readfile"
 	_ "github.com/usually-broken/lola/plugins/runshell"
+	_ "github.com/usually-broken/lola/plugins/sessionlist"
 	_ "github.com/usually-broken/lola/plugins/sessions"
 	_ "github.com/usually-broken/lola/plugins/standard"
 	_ "github.com/usually-broken/lola/plugins/tree"

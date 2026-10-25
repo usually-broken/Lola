@@ -66,6 +66,11 @@ type Deps struct {
 	// This is how a feature moves out of a frontend: the frontend keeps the
 	// socket, the plugin keeps the meaning.
 	Routes *routes.Registry
+
+	// Sessions is the store conversations are kept in. Nil means nothing is
+	// offering conversations, which a plugin listing them should say plainly
+	// rather than pretend is an empty list.
+	Sessions Sessions
 }
 
 // Pane is a panel a plugin contributes to the interface: where it goes, what

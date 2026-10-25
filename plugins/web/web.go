@@ -188,7 +188,6 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/state", u.state)
 	mux.HandleFunc("/api/events", u.events)
 	mux.HandleFunc("/api/send", u.send)
-	mux.HandleFunc("/api/sessions", u.sessions)
 	mux.HandleFunc("/api/command", u.command)
 	mux.HandleFunc("/api/panes", u.panesGet)
 	mux.HandleFunc("/api/contributions", u.contributionsGet)
@@ -274,36 +273,6 @@ func (u *ui) state(w http.ResponseWriter, r *http.Request) {
 }
 
 // sessionsResponse is one row in the session list.
-type sessionRow struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Updated string `json:"updated"`
-	Pinned  bool   `json:"pinned"`
-	Count   int    `json:"count"`
-}
-
-func (u *ui) sessions(w http.ResponseWriter, r *http.Request) {
-	list, err := u.store.List()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	rows := make([]sessionRow, 0, len(list))
-	for _, s := range list {
-		rows = append(rows, sessionRow{
-			ID:      s.ID,
-			Title:   s.Title,
-			Updated: s.Updated.Format(time.RFC3339),
-			Pinned:  s.Pinned,
-			Count:   len(s.Messages),
-		})
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(rows)
-}
-
 // --- the live stream ------------------------------------------------------
 
 // events holds the connection open and pushes events down it. That is what
