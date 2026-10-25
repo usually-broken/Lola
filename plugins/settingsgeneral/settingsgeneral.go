@@ -28,6 +28,7 @@ const (
 // button and its workspace rows work on them, so the section keeps them and the
 // behaviour comes along with the markup.
 const body = `  <h2>General</h2>
+  <p style="color:var(--muted);font-size:12.5px;line-height:1.45;margin:4px 0 10px">What the harness runs against, where it may work, and where your code lives.</p>
 
   <div class="field">
     <div class="label">Model</div>
