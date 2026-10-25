@@ -131,28 +131,34 @@ func (p *Plugin) write(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var errs []string
-	apply := func(what string, value any) {
+	// A string is sent as itself; only a list or an object is encoded. Wrapping
+	// a plain string in quotes saved the quotes, so a model name arrived as
+	// "model" rather than model, and nothing reading it back could use it.
+	applyText := func(what, value string) {
+		if err := p.settings.Write(what, value); err != nil {
+			errs = append(errs, what+": "+err.Error())
+		}
+	}
+	applyJSON := func(what string, value any) {
 		encoded, err := json.Marshal(value)
 		if err != nil {
 			errs = append(errs, what+": "+err.Error())
 			return
 		}
-		if err := p.settings.Write(what, string(encoded)); err != nil {
-			errs = append(errs, what+": "+err.Error())
-		}
+		applyText(what, string(encoded))
 	}
 
 	if patch.Model != nil {
-		apply("model", *patch.Model)
+		applyText("model", *patch.Model)
 	}
 	if patch.Mode != nil {
-		apply("mode", *patch.Mode)
+		applyText("mode", *patch.Mode)
 	}
 	if patch.Source != nil {
-		apply("source", *patch.Source)
+		applyText("source", *patch.Source)
 	}
 	if patch.Workspace != nil {
-		apply("workspace", *patch.Workspace)
+		applyJSON("workspace", *patch.Workspace)
 	}
 	if patch.Protected != nil || patch.Gated != nil || patch.Dangerous != nil {
 		rules := struct {
@@ -169,7 +175,7 @@ func (p *Plugin) write(w http.ResponseWriter, r *http.Request) {
 		if patch.Dangerous != nil {
 			rules.Dangerous = *patch.Dangerous
 		}
-		apply("guard", rules)
+		applyJSON("guard", rules)
 	}
 
 	if len(errs) > 0 {
