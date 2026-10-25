@@ -1270,7 +1270,13 @@ stream.onmessage = (e) => {
     case 'plugins':  loadPanes(); break;
     case 'sessions': loadSessions(); break;
     case 'history':  loadHistory(); break;
-    case 'cleared':  input.value = ''; input.style.height = 'auto'; loadHistory(); break;
+    case 'cleared': {
+      const field = document.querySelector('[data-composer] textarea');
+      if (field) { field.value = ''; field.dispatchEvent(new Event('input', { bubbles: true })); }
+      loadHistory();
+      loadSessions();
+      break;
+    }
     case 'approval': askApproval(ev.id, ev.text); break;
   }
 };
@@ -1684,12 +1690,24 @@ async function saveSettings() {
 }
 
 document.getElementById('newBtn').addEventListener('click', async () => {
-  input.value = '';
+  // The box belongs to the composer plugin now, so it is found by its place.
+  // Reaching for a variable that no longer exists threw here, which is why the
+  // button did nothing and the list only caught up on a reload.
+  const field = document.querySelector('[data-composer] textarea');
+  if (field) {
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   await fetch('/api/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ line: '/new' }),
   });
+
+  await loadHistory();
+  await loadSessions();
+  if (field) field.focus();
 });
 document.getElementById('settingsBtn').addEventListener('click', () => openSettings('general'));
 document.getElementById('setSave').addEventListener('click', saveSettings);
