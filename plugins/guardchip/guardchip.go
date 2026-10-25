@@ -31,6 +31,15 @@ type Plugin struct {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "guardchip" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind: plugin.KindChip,
+		What: "The control showing what the guard watches, and what it stopped.",
+	}
+}
+
 // Setup offers the selector. With nothing offering consent, or nothing
 // collecting contributions, it does nothing at all rather than putting a
 // control on screen that could not work.

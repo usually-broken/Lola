@@ -44,6 +44,15 @@ func New(reg *tools.Registry, tree plugin.Plugins) *Plugin {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "creator" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind: plugin.KindTool,
+		What: "Writes a new tool: a plugin that adds something the model can call.",
+	}
+}
+
 // Setup registers the mode's tools and returns a teardown that takes all of
 // them away, so unmounting the mode really does remove what it added.
 func (p *Plugin) Setup() (func() error, error) {

@@ -31,5 +31,15 @@ type Plugin struct{}
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "standard" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind:  plugin.KindCore,
+		What:  "The everyday pieces a run needs: who you are, the time, the workspace.",
+		Vital: true,
+	}
+}
+
 // Setup does nothing, successfully.
 func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }

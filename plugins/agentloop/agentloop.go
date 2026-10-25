@@ -57,6 +57,16 @@ type Plugin struct {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "agent_loop" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind:  plugin.KindCore,
+		What:  "The loop: takes a task, calls the model, runs what it asks for, stops.",
+		Vital: true,
+	}
+}
+
 // Setup mounts the plugin. The loop needs nothing set up.
 func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
 

@@ -36,6 +36,15 @@ func New(reg *tools.Registry, ws *workspace.Roots) *Plugin {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "write_file" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind: plugin.KindTool,
+		What: "Writes a file in the workspace.",
+	}
+}
+
 // Setup registers the tool and returns its teardown.
 func (p *Plugin) Setup() (func() error, error) {
 	return p.registry.Register(p)
