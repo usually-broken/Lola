@@ -1230,7 +1230,8 @@ stream.onmessage = (e) => {
 
   switch (ev.kind) {
     case 'user':     add('msg you', ev.text); break;
-    case 'step':     add('step', ev.text, ev.tool); break;
+    case 'step':     add('step', '', ev.tool); break;
+    case 'say':      add('msg lola', ev.text); break;
     // A plugin somewhere in the tree has said something about its own work.
     // Drawn the quiet way a step is drawn: it is narration, not the model.
     case 'note':     add('step', ev.text); break;
@@ -1357,8 +1358,9 @@ async function loadHistory() {
       if (m.role === 'user') {
         add('msg you', m.text);
       } else if (m.role === 'assistant') {
-        if (m.tool) add('step', m.text, m.tool);
-        else if (m.text) add('msg lola', m.text);
+        // What it said is a message; the call it made is a line under it.
+        if (m.text) add('msg lola', m.text);
+        if (m.tool) add('step', '', m.tool);
       }
     }
   } catch { /* leave it */ }
@@ -2203,7 +2205,12 @@ document.addEventListener('submit', async (e) => {
 
   const field = box.querySelector('textarea');
   const text = (field?.value || '').trim();
-  if (!text || busy) return;
+  if (!text) return;
+  if (busy) {
+    // Silently swallowing it looks like a broken button. Say what is happening.
+    add('msg err', 'Still working on the last one — answer the approval, or wait for it to finish.');
+    return;
+  }
 
   field.value = '';
   field.style.height = 'auto';

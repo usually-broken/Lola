@@ -504,8 +504,12 @@ func (g *Gate) Check(ctx context.Context, toolName string, args json.RawMessage)
 		return false, reason
 	}
 
-	// Ask.
+	// Ask. The caller's own reason is part of the request: an approval shown
+	// without one is a decision about a command rather than about an intention.
 	request := Describe(toolName, args)
+	if why := stringField(args, "why"); why != "" {
+		request = request + "\n\nbecause: " + why
+	}
 
 	// Already answered. The person said no to this exact thing in this run, so
 	// it is not put to them again — the model is told the answer stands, which

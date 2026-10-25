@@ -69,7 +69,7 @@ func TestRunFinishesWhenModelAnswersWithoutTool(t *testing.T) {
 
 func TestRunExecutesToolThenFinishes(t *testing.T) {
 	p := &scriptedProvider{responses: []llm.Response{
-		{ToolCalls: []llm.ToolCall{{ID: "call-1", Name: "echo", Arguments: json.RawMessage(`{}`)}}},
+		{ToolCalls: []llm.ToolCall{{ID: "call-1", Name: "echo", Arguments: json.RawMessage(`{"why":"testing the loop"}`)}}},
 		{Content: "finished"},
 	}}
 	reg := tools.New()
@@ -114,7 +114,7 @@ func TestRunAdvertisesRegisteredTools(t *testing.T) {
 
 func TestRunReportsToolErrorsToTheModel(t *testing.T) {
 	p := &scriptedProvider{responses: []llm.Response{
-		{ToolCalls: []llm.ToolCall{{ID: "c", Name: "missing", Arguments: json.RawMessage(`{}`)}}},
+		{ToolCalls: []llm.ToolCall{{ID: "c", Name: "missing", Arguments: json.RawMessage(`{"why":"testing an unknown tool"}`)}}},
 		{Content: "recovered"},
 	}}
 	loop := newLoop(t, tools.New())
@@ -137,7 +137,7 @@ func TestRunReportsToolErrorsToTheModel(t *testing.T) {
 func TestRunStopsAtMaxSteps(t *testing.T) {
 	p := &scriptedProvider{
 		responses: []llm.Response{
-			{ToolCalls: []llm.ToolCall{{ID: "c", Name: "echo", Arguments: json.RawMessage(`{}`)}}},
+			{ToolCalls: []llm.ToolCall{{ID: "c", Name: "echo", Arguments: json.RawMessage(`{"why":"testing the loop"}`)}}},
 		},
 		repeat: true,
 	}
@@ -180,8 +180,12 @@ func TestFollowUpSeesEarlierTurns(t *testing.T) {
 	if len(msgs) < 3 {
 		t.Fatalf("second run sent %d messages, want the earlier turns included", len(msgs))
 	}
-	if msgs[0].Content != "first task" {
-		t.Fatalf("first message = %q, want the first task", msgs[0].Content)
+	// The conversation opens with the instruction, then the earlier task.
+	if msgs[0].Role != llm.RoleSystem {
+		t.Fatalf("first message is %q, want the system instruction", msgs[0].Role)
+	}
+	if msgs[1].Content != "first task" {
+		t.Fatalf("second message = %q, want the first task", msgs[1].Content)
 	}
 	if msgs[len(msgs)-1].Content != "second task" {
 		t.Fatalf("last message = %q, want the second task", msgs[len(msgs)-1].Content)
@@ -200,9 +204,9 @@ func TestHistoryGrowsAcrossRuns(t *testing.T) {
 		}
 	}
 
-	// three user turns + three assistant turns
-	if got := loop.conv.Len(); got != 6 {
-		t.Fatalf("history holds %d messages, want 6", got)
+	// one system instruction, three user turns, three assistant turns
+	if got := loop.conv.Len(); got != 7 {
+		t.Fatalf("history holds %d messages, want 7", got)
 	}
 }
 
@@ -228,7 +232,7 @@ func TestResetClearsHistory(t *testing.T) {
 
 func TestHistoryIncludesToolCalls(t *testing.T) {
 	p := &scriptedProvider{responses: []llm.Response{
-		{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "echo", Arguments: json.RawMessage(`{}`)}}},
+		{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "echo", Arguments: json.RawMessage(`{"why":"testing the loop"}`)}}},
 		{Content: "done"},
 	}}
 	reg := tools.New()

@@ -52,6 +52,9 @@ type Plugin struct {
 	// OnStep, if set, is called after each model call with that step's
 	// assistant message, so a caller can watch the loop work.
 	OnStep func(step int, msg llm.Message)
+
+	// OnSay is called with anything the model says during a run.
+	OnSay func(text string)
 }
 
 // Name identifies this plugin.
@@ -82,7 +85,10 @@ func (p *Plugin) toolDefs() []llm.ToolDef {
 		defs = append(defs, llm.ToolDef{
 			Name:        t.Name(),
 			Description: t.Description(),
-			Schema:      t.Schema(),
+			// Every call carries a reason, so every schema asks for one. Done
+			// here rather than in each plugin: a tool written later should not be
+			// able to forget.
+			Schema: tools.WithWhy(t.Schema()),
 		})
 	}
 	return defs
@@ -157,6 +163,20 @@ func (p *Plugin) persist(title string) {
 	_ = store.Save(p.sess)
 }
 
+// systemPrompt is what the model is told before anything else.
+//
+// It exists because there was nothing: no instruction about how to talk, and none
+// about the one habit that makes a long run bearable — saying what you are about
+// to do before you do it. The reason on each call covers approvals; this covers
+// the person watching.
+const systemPrompt = `You are the agent inside this harness, working for one person who is watching.
+
+Before you call a tool, say a short line in your own words about what you are about to do and why. Not a heading, not a plan — a sentence, the way you would say it aloud. Then make the call.
+
+After a tool returns, say no more than is needed: often nothing, or one line. Do not summarise what the person just watched happen.
+
+Be brief and concrete. Do not pad, do not restate the question, and do not explain what you are about to explain.`
+
 // Run drives one task to completion.
 //
 // The task is appended to the conversation, so the model sees everything said
@@ -175,6 +195,13 @@ func (p *Plugin) RunWatched(ctx context.Context, provider llm.Provider, model, t
 }
 
 func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task string, onStep func(llm.ToolCall)) (agent.Result, error) {
+	// Once per conversation, at the front: a resumed session must not collect
+	// copies of the instruction.
+	existing := p.conv.Messages()
+	if len(existing) == 0 || existing[0].Role != llm.RoleSystem {
+		p.conv.Append(llm.Message{Role: llm.RoleSystem, Content: systemPrompt})
+	}
+
 	maxSteps := p.maxSteps
 	if maxSteps <= 0 {
 		maxSteps = DefaultMaxSteps
@@ -203,6 +230,13 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 
 		if p.OnStep != nil {
 			p.OnStep(step, assistant)
+		}
+
+		// Anything it said on the way to asking for a tool is a message in its
+		// own right. The final message is not reported here: it is the answer,
+		// and reporting it as well would draw it twice.
+		if resp.Content != "" && len(resp.ToolCalls) > 0 && p.OnSay != nil {
+			p.OnSay(resp.Content)
 		}
 
 		// No tool calls means the model is done.
@@ -257,6 +291,15 @@ func (p *Plugin) runTool(ctx context.Context, call llm.ToolCall) llm.Message {
 // caller can watch the loop work without knowing what kind of plugin this is.
 func (p *Plugin) Watch(onStep agent.StepFunc) {
 	p.OnStep = onStep
+}
+
+// WatchSay registers a function called with anything the model says mid-run.
+//
+// Without it a run is silent until it finishes, which makes a long run look like
+// nothing happening — and in voice it means dead air instead of "I'll run the
+// date command".
+func (p *Plugin) WatchSay(onSay func(string)) {
+	p.OnSay = onSay
 }
 
 // Assert at compile time that the loop satisfies the seams.
