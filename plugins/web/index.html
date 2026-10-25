@@ -1015,22 +1015,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 <div id="settings" class="overlay" hidden>
   <div class="sheet wide">
     <div class="nav">
-      <button type="button" data-pane="providers">Providers</button>
     </div>
 
     <div class="pane">
-      <div id="pane-providers" hidden>
-        <h2>Providers</h2>
-        <div class="why">Where model calls go. Switching takes effect on the next call, not the next restart. Anything added here is saved to a file in the harness home rather than to the config in the repo, so nothing added by a button can ever end up in a commit.</div>
-        <div id="providerRows"></div>
-        <div class="row">
-          <input id="provAddName" type="text" placeholder="name" spellcheck="false">
-          <input id="provAddUrl" type="text" placeholder="https://openrouter.ai/api/v1" spellcheck="false">
-          <input id="provAddKey" type="text" placeholder="key: VARIABLE_NAME (optional)" spellcheck="false">
-          <button id="provAddBtn" type="button">Add</button>
-        </div>
-        <div class="note-line" id="provNote"></div>
-      </div>
+      
     </div>
 
     <div class="row">
@@ -1480,7 +1468,6 @@ function selectPane(which) {
   for (const pane of sheet.querySelectorAll("[id^='pane-']")) {
     pane.hidden = pane.id !== 'pane-' + which;
   }
-  if (which === 'providers') drawProviders();
 }
 
 let firstSectionKey = null;
@@ -1570,6 +1557,8 @@ async function renderSection(section, pane) {
     section.innerHTML = pane.body || '';
     wireAdders();
     redrawRows();
+    wireProviderAdd();
+    drawProviders();
   }
 }
 
@@ -1829,10 +1818,11 @@ function wireProviderAdd() {
     loadProviders();
   };
 
-  document.getElementById('provAddBtn').addEventListener('click', go);
+  const btn = document.getElementById('provAddBtn');
+  if (!btn || btn.dataset.wired === 'yes') return;
+  btn.dataset.wired = 'yes';
+  btn.addEventListener('click', go);
 }
-
-wireProviderAdd();
 
 // What plugins have offered the page. A contribution says where it wants to
 // live and what it is, and the page decides how each kind is drawn: a chip is a
