@@ -16,7 +16,7 @@ type Router interface {
 
 	// Seed is how the harness hands over what the config file said at startup,
 	// plus anything saved by a previous run. Called once, before the first call.
-	Seed(specs []ProviderSpec, saved []ProviderSpec, storePath string, adapter llm.Adapter) error
+	Seed(specs []ProviderSpec, saved []ProviderSpec, storePath string, adapters Adapters) error
 
 	// List is what is set up, and which one is in force.
 	List() []ProviderInfo
@@ -40,6 +40,10 @@ type ProviderSpec struct {
 	Name string `json:"name"`
 	URL  string `json:"url"`
 	Key  string `json:"key"`
+
+	// Kind is the wire format this endpoint speaks. Empty means "openai", which
+	// is what every config written before there was a choice means.
+	Kind string `json:"kind,omitempty"`
 }
 
 // ProviderInfo is one endpoint as a screen shows it: enough to draw a row, and
@@ -47,6 +51,7 @@ type ProviderSpec struct {
 type ProviderInfo struct {
 	Name    string `json:"name"`
 	URL     string `json:"url"`
+	Kind    string `json:"kind,omitempty"`
 	KeyFrom string `json:"keyFrom,omitempty"`
 	Current bool   `json:"current"`
 }

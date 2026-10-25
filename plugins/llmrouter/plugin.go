@@ -25,9 +25,10 @@ func init() {
 // harness until it turned out to be the thing people most want to change: which
 // endpoints exist, and what shape they speak.
 type Plugin struct {
-	mu     sync.RWMutex
-	reg    *Registry
-	routes *routes.Registry
+	mu       sync.RWMutex
+	reg      *Registry
+	routes   *routes.Registry
+	adapters plugin.Adapters
 }
 
 // ModelsPath answers with what the endpoint in force offers.
@@ -80,17 +81,31 @@ func (p *Plugin) listModels(w http.ResponseWriter, r *http.Request) {
 
 // Seed builds the registry from what the config said and what a previous run
 // saved.
-func (p *Plugin) Seed(specs []plugin.ProviderSpec, saved []plugin.ProviderSpec, storePath string, adapter llm.Adapter) error {
+func (p *Plugin) Seed(specs []plugin.ProviderSpec, saved []plugin.ProviderSpec, storePath string, adapters plugin.Adapters) error {
 	entries, err := Entries(toSpecs(specs))
 	if err != nil {
 		return err
 	}
 
-	if adapter == nil {
-		return fmt.Errorf("llmrouter: nothing in the tree can build a provider")
+	if adapters == nil {
+		return fmt.Errorf("llmrouter: nothing in the tree offers a wire format")
+	}
+
+	// Every entry has to name a shape something can speak, and saying so at
+	// startup beats failing on the first call.
+	for _, e := range entries {
+		shape := shapeOf(e.Kind)
+		if _, ok := adapters.For(shape); !ok {
+			return fmt.Errorf("llmrouter: %q speaks %q, and nothing mounted offers that — mounted: %v",
+				e.Name, shape, adapters.Kinds())
+		}
 	}
 
 	reg, err := New(func(e Entry, key string) llm.Provider {
+		adapter, ok := adapters.For(shapeOf(e.Kind))
+		if !ok {
+			return nil
+		}
 		return adapter.ProviderFor(e.URL, key)
 	}, entries...)
 	if err != nil {
@@ -103,6 +118,7 @@ func (p *Plugin) Seed(specs []plugin.ProviderSpec, saved []plugin.ProviderSpec, 
 
 	p.mu.Lock()
 	p.reg = reg
+	p.adapters = adapters
 	p.mu.Unlock()
 	return nil
 }
@@ -121,6 +137,7 @@ func (p *Plugin) List() []plugin.ProviderInfo {
 		out = append(out, plugin.ProviderInfo{
 			Name:    e.Name,
 			URL:     e.URL,
+			Kind:    e.Kind,
 			KeyFrom: e.KeyFrom,
 			Current: e.Name == current,
 		})
@@ -134,7 +151,22 @@ func (p *Plugin) Add(spec plugin.ProviderSpec) error {
 	if reg == nil {
 		return fmt.Errorf("llmrouter: nothing set up yet")
 	}
-	_, err := reg.Add(Spec{Name: spec.Name, URL: spec.URL, Key: spec.Key})
+	// A shape nothing can speak would be saved and then refuse to start the
+	// harness next time, so it is refused here instead.
+	if shape := spec.Kind; shape != "" {
+		p.mu.RLock()
+		adapters := p.adapters
+		p.mu.RUnlock()
+
+		if adapters == nil {
+			return fmt.Errorf("llmrouter: nothing in the tree offers a wire format")
+		}
+		if _, ok := adapters.For(shape); !ok {
+			return fmt.Errorf("nothing mounted speaks %q — mounted: %v", shape, adapters.Kinds())
+		}
+	}
+
+	_, err := reg.Add(Spec{Name: spec.Name, URL: spec.URL, Key: spec.Key, Kind: spec.Kind})
 	return err
 }
 
@@ -191,7 +223,7 @@ func (p *Plugin) registry() *Registry {
 func toSpecs(in []plugin.ProviderSpec) []Spec {
 	out := make([]Spec, 0, len(in))
 	for _, s := range in {
-		out = append(out, Spec{Name: s.Name, URL: s.URL, Key: s.Key})
+		out = append(out, Spec{Name: s.Name, URL: s.URL, Key: s.Key, Kind: s.Kind})
 	}
 	return out
 }
@@ -201,3 +233,12 @@ var (
 	_ core.Plugin   = (*Plugin)(nil)
 	_ plugin.Router = (*Plugin)(nil)
 )
+
+// shapeOf is the wire format an entry asks for, with the empty case meaning the
+// one every config written before there was a choice meant.
+func shapeOf(kind string) string {
+	if kind == "" {
+		return "openai"
+	}
+	return kind
+}

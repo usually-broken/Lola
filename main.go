@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/adapters"
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/commands"
 	"github.com/usually-broken/lola/core/contributions"
@@ -289,6 +290,7 @@ func main() {
 	deps.Sessions = conversations
 	settingsSeam := &settingsOf{}
 	deps.Settings = settingsSeam
+	deps.Adapters = adapters.New()
 	control := &treeControl{deps: deps}
 	deps.Plugins = control
 
@@ -320,7 +322,7 @@ func main() {
 	// config file, where the first endpoint listed is the one we start on.
 	specs := make([]plugin.ProviderSpec, 0, len(cfg.Providers))
 	for _, p := range cfg.Providers {
-		specs = append(specs, plugin.ProviderSpec{Name: p.Name, URL: p.URL, Key: p.Key})
+		specs = append(specs, plugin.ProviderSpec{Name: p.Name, URL: p.URL, Key: p.Key, Kind: p.Kind})
 	}
 	if *baseURL != "" {
 		specs = []plugin.ProviderSpec{{Name: "command line", URL: *baseURL}}
@@ -336,7 +338,7 @@ func main() {
 	var saved []plugin.ProviderSpec
 	if err == nil {
 		for _, p := range savedCfg.Providers {
-			saved = append(saved, plugin.ProviderSpec{Name: p.Name, URL: p.URL, Key: p.Key})
+			saved = append(saved, plugin.ProviderSpec{Name: p.Name, URL: p.URL, Key: p.Key, Kind: p.Kind})
 		}
 	}
 	for _, sp := range saved {
@@ -352,12 +354,10 @@ func main() {
 		}
 	}
 
-	// The model adapter comes out of the tree, so nothing here has to know which
-	// adapter is mounted, or that there is one, beyond the fact that something in
-	// there can build a provider.
-	adapter, ok := plugin.Find[llm.Adapter](control)
-	if !ok {
-		log.Fatalf("no model adapter mounted: nothing in the tree can build a provider — add one to %s", *configPath)
+	// The shapes an endpoint can speak come out of the tree too, so nothing here
+	// has to know that one of them is OpenAI-shaped or that there is one at all.
+	if deps.Adapters == nil {
+		log.Fatalf("no wire formats offered: nothing in the tree can build a provider — add a model adapter to %s", *configPath)
 	}
 
 	// And where calls go comes out of the tree too: which endpoints exist, and
@@ -366,7 +366,7 @@ func main() {
 	if !ok {
 		log.Fatalf("no llmrouter mounted: nothing in the tree can send a model call — add one to %s", *configPath)
 	}
-	if err := modelCalls.Seed(specs, saved, home.ProvidersPath(), adapter); err != nil {
+	if err := modelCalls.Seed(specs, saved, home.ProvidersPath(), deps.Adapters); err != nil {
 		log.Fatalf("%v", err)
 	}
 

@@ -43,6 +43,10 @@ type ProviderSpec struct {
 	// URL is the endpoint root, without /chat/completions.
 	URL string
 
+	// Kind is the wire format this endpoint speaks. Empty means "openai", which
+	// is what a config written before there was a choice means.
+	Kind string
+
 	// Key is either the name of an environment variable to read the key from,
 	// or the key itself. The variable name is the better habit: then there is
 	// nothing secret in this file, and nothing secret can end up in a commit.

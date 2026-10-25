@@ -75,6 +75,10 @@ type Deps struct {
 	// Settings is what the harness is set to, for a screen that offers to
 	// change it. Nil means nothing is offering settings.
 	Settings Settings
+
+	// Adapters is the set of wire formats mounted, so a router can find the one
+	// an endpoint asked for instead of assuming a shape.
+	Adapters Adapters
 }
 
 // Pane is a panel a plugin contributes to the interface: where it goes, what
