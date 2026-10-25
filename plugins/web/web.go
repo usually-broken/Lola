@@ -200,8 +200,6 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/panes", u.panesGet)
 	mux.HandleFunc("/api/contributions", u.contributionsGet)
 	mux.HandleFunc("/api/contribution/set", u.contributionSet)
-	mux.HandleFunc("/api/modes", u.modesGet)
-	mux.HandleFunc("/api/modes/set", u.modesSet)
 	mux.HandleFunc("/api/providers", u.providersGet)
 	mux.HandleFunc("/api/providers/set", u.providersSet)
 	mux.HandleFunc("/api/providers/add", u.providersAdd)
@@ -209,7 +207,6 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/approve", u.approve)
 	mux.HandleFunc("/api/history", u.history)
 	mux.HandleFunc("/api/commands", u.commandsList)
-	mux.HandleFunc("/api/models", u.models)
 
 	srv := &http.Server{
 		Addr:              u.addr,
@@ -510,38 +507,6 @@ func (u *ui) model() string {
 }
 
 // settingsGet reports everything a settings screen needs to draw itself.
-
-// modelLister is a provider that can say what models it offers. Optional: a
-// provider that cannot list them still works, and the screen falls back to
-// offering only the one in use.
-type modelLister interface {
-	Models(context.Context) ([]string, error)
-}
-
-// models reports what the provider offers, so a model can be chosen from a
-// control instead of remembered and typed.
-func (u *ui) models(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	lister, ok := u.rt.Provider.(modelLister)
-	if !ok {
-		_, _ = w.Write([]byte("[]"))
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-
-	list, err := lister.Models(ctx)
-	if err != nil {
-		// Not fatal: the screen shows the model in use and says so.
-		log.Printf("web: could not list models: %v", err)
-		_, _ = w.Write([]byte("[]"))
-		return
-	}
-
-	_ = json.NewEncoder(w).Encode(list)
-}
 
 // panesGet lists the panels plugins have offered, so the page can put them in
 // the places the frame provides. An empty list is normal: it means nothing has
@@ -1045,82 +1010,6 @@ func (u *ui) push(ch chan event, ev event) {
 // --- modes ----------------------------------------------------------------
 
 // modeRow is one mode, for the control that switches them.
-type modeRow struct {
-	Name    string `json:"name"`
-	Summary string `json:"summary"`
-	Current bool   `json:"current"`
-}
-
-// modesGet reports the modes the harness knows about and which one is in force,
-// so the interface can offer a choice rather than a person having to remember
-// names. An empty list is normal: it means nothing offers modes.
-func (u *ui) modesGet(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	if u.modes == nil {
-		_, _ = w.Write([]byte("[]"))
-		return
-	}
-
-	current := u.modes.Current().Name
-	all := u.modes.All()
-
-	rows := make([]modeRow, 0, len(all))
-	for _, m := range all {
-		rows = append(rows, modeRow{Name: m.Name, Summary: m.Summary, Current: m.Name == current})
-	}
-	_ = json.NewEncoder(w).Encode(rows)
-}
-
-type modeSetRequest struct {
-	Name string `json:"name"`
-}
-
-// modesSet switches mode.
-//
-// A name the harness does not know is a bad request, because the request asked
-// for something that is not a thing. Anything else that goes wrong while
-// switching is the server's problem, not the caller's. The mode is read back
-// off the tree, so a caller can see for itself whether the switch took.
-func (u *ui) modesSet(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
-		return
-	}
-	if u.modes == nil {
-		http.Error(w, "web: no modes are available", http.StatusServiceUnavailable)
-		return
-	}
-
-	var req modeSetRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "web: bad request", http.StatusBadRequest)
-		return
-	}
-
-	known := false
-	for _, m := range u.modes.All() {
-		if m.Name == req.Name {
-			known = true
-			break
-		}
-	}
-	if !known {
-		http.Error(w, "web: no such mode: "+req.Name, http.StatusBadRequest)
-		return
-	}
-
-	if err := u.modes.Set(req.Name); err != nil {
-		http.Error(w, "web: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	u.broadcast(event{Kind: "modes"})
-	u.broadcast(event{Kind: "plugins"})
-	u.broadcast(event{Kind: "state"})
-	w.WriteHeader(http.StatusAccepted)
-}
-
 // --- providers ------------------------------------------------------------
 
 // router is where model calls go, when whatever is in use can say what else

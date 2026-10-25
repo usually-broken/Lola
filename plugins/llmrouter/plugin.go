@@ -2,17 +2,22 @@ package llmrouter
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
+	"net/http"
 	"sync"
+	"time"
 
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/routes"
 )
 
 func init() {
 	plugin.Register("llmrouter", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{}, nil
+		return &Plugin{routes: d.Routes}, nil
 	})
 }
 
@@ -20,9 +25,13 @@ func init() {
 // harness until it turned out to be the thing people most want to change: which
 // endpoints exist, and what shape they speak.
 type Plugin struct {
-	mu  sync.RWMutex
-	reg *Registry
+	mu     sync.RWMutex
+	reg    *Registry
+	routes *routes.Registry
 }
+
+// ModelsPath answers with what the endpoint in force offers.
+const ModelsPath = "/api/models"
 
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "llmrouter" }
@@ -37,7 +46,37 @@ func (p *Plugin) About() plugin.About {
 }
 
 // Setup does nothing: what it needs arrives from the config once the tree is up.
-func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
+func (p *Plugin) Setup() (func() error, error) {
+	if p.routes == nil {
+		return func() error { return nil }, nil
+	}
+	if err := p.routes.Handle(ModelsPath, p.listModels); err != nil {
+		return nil, err
+	}
+	return func() error {
+		p.routes.Remove(ModelsPath)
+		return nil
+	}, nil
+}
+
+// listModels reports what the endpoint in force offers, so a model can be chosen
+// from a control instead of remembered and typed.
+func (p *Plugin) listModels(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	list, err := p.Models(ctx)
+	if err != nil {
+		// Not fatal: the screen shows the model in use and says so.
+		log.Printf("llmrouter: could not list models: %v", err)
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
+
+	_ = json.NewEncoder(w).Encode(list)
+}
 
 // Seed builds the registry from what the config said and what a previous run
 // saved.
