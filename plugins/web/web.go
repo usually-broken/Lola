@@ -61,6 +61,15 @@ type Plugin struct {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "web" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind: plugin.KindUI,
+		What: "The page: transcript, composer, and the socket everything else draws into.",
+	}
+}
+
 // Setup has nothing to do until the interface is actually run.
 func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
 

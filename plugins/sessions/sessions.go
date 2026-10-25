@@ -30,6 +30,16 @@ type Plugin struct {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "sessions" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind:  plugin.KindKeeper,
+		What:  "Owns the folder conversations are saved in, and hands out the store.",
+		Vital: true,
+	}
+}
+
 // Setup mounts the plugin. The store needs nothing set up.
 func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
 

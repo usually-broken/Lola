@@ -39,6 +39,15 @@ type Plugin struct {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "tree" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind: plugin.KindUI,
+		What: "The list of plugins, and the switches that change the tree while it runs.",
+	}
+}
+
 // Setup offers both paths. Nothing able to answer HTTP means there is nothing
 // to offer; a tree that is not exposed means the paths answer honestly that
 // there is no tree to show, rather than pretending to be empty.
@@ -64,12 +73,45 @@ func (p *Plugin) list(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = json.NewEncoder(w).Encode(struct {
-		Mounted   []string `json:"mounted"`
+		Mounted   []entry  `json:"mounted"`
 		Available []string `json:"available"`
 	}{
-		Mounted:   p.tree.Mounted(),
+		Mounted:   p.described(p.tree.Mounted()),
 		Available: p.tree.Available(),
 	})
+}
+
+// entry is one mounted plugin as the screen needs it: what it is called, what
+// sort of thing it is, what it is for, and whether it may be taken out.
+type entry struct {
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	What  string `json:"what"`
+	Vital bool   `json:"vital"`
+}
+
+// described asks each mounted plugin what it is. A plugin that says nothing is
+// listed as an unclassified one rather than left out: the list is of what is
+// mounted, not of what has been described.
+func (p *Plugin) described(names []string) []entry {
+	out := make([]entry, 0, len(names))
+	for _, name := range names {
+		e := entry{Name: name, Kind: "other"}
+
+		if inst, ok := p.tree.Get(name); ok {
+			if d, ok := inst.(plugin.Described); ok {
+				about := d.About()
+				if about.Kind != "" {
+					e.Kind = about.Kind
+				}
+				e.What = about.What
+				e.Vital = about.Vital
+			}
+		}
+
+		out = append(out, e)
+	}
+	return out
 }
 
 func (p *Plugin) set(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +141,10 @@ func (p *Plugin) set(w http.ResponseWriter, r *http.Request) {
 	if req.On {
 		err = p.tree.Mount(req.Name)
 	} else {
+		// Vital is advice, not a lock. The plugin says it should stay, the
+		// screen says so too, and the switch still works — this is your tree,
+		// and a harness that refuses to be rearranged is not one the claim
+		// "everything is a plugin" can be made about.
 		err = p.tree.Unmount(req.Name)
 	}
 	if err != nil {

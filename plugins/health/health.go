@@ -45,6 +45,15 @@ type Plugin struct {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "health" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind: plugin.KindChip,
+		What: "A chip saying the harness is up, and the switch used to test the tree.",
+	}
+}
+
 // Setup offers this plugin's path.
 //
 // Nothing able to answer HTTP means there is no path to offer, which is not an

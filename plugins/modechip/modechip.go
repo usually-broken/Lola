@@ -35,6 +35,15 @@ type Plugin struct {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "modechip" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind: plugin.KindChip,
+		What: "The control for how much the harness asks before it acts.",
+	}
+}
+
 // Setup offers the selector. If nothing is offering modes, or nothing is
 // collecting contributions, it does nothing at all rather than putting a
 // control on screen that could not work.

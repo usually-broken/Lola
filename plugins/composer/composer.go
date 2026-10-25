@@ -45,6 +45,15 @@ type Plugin struct {
 // Name identifies this plugin.
 func (p *Plugin) Name() string { return "composer" }
 
+// About says what this is, so the plugins screen can group it and say what
+// it is for rather than only what it is called.
+func (p *Plugin) About() plugin.About {
+	return plugin.About{
+		Kind: plugin.KindUI,
+		What: "The box you type into, and the one path a message takes out.",
+	}
+}
+
 // Setup offers the path, and says so plainly when there is nowhere to run a
 // task from — a page that posts into nothing is worse than a page that cannot.
 func (p *Plugin) Setup() (func() error, error) {

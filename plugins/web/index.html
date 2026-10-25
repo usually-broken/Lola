@@ -1525,9 +1525,13 @@ function selectPane(which) {
   if (which === 'providers') drawProviders();
 }
 
-// Every plugin the harness knows about, with a switch. Switching one acts on
-// the running harness; the config file is untouched, so it comes back on the
-// next start.
+// Every plugin the harness knows about, with a switch, grouped by what kind of
+// thing it is and saying what it is for. Switching one acts on the running
+// harness; the config file is untouched, so it comes back on the next start.
+//
+// The kind and the sentence come from the plugin itself, not from a list here:
+// only the plugin knows what it is. A plugin that says nothing is grouped last
+// rather than left out.
 async function drawPlugins() {
   let data;
   try {
@@ -1537,43 +1541,85 @@ async function drawPlugins() {
   }
 
   const mounted = data.mounted || [];
-  const all = Array.from(new Set(mounted.concat(data.available || []))).sort();
+  const described = new Map();
+  for (const m of mounted) described.set(m.name, m);
+
+  const on = new Set(mounted.map((m) => m.name));
+  const all = Array.from(new Set([...on, ...(data.available || [])])).sort();
+
+  const order = ['ui', 'chip', 'tool', 'keeper', 'model', 'core', 'demo', 'other'];
+  const groups = new Map();
+
+  for (const name of all) {
+    const d = described.get(name) || { name, kind: 'other', what: '', vital: false };
+    const kind = order.includes(d.kind) ? d.kind : 'other';
+    if (!groups.has(kind)) groups.set(kind, []);
+    groups.get(kind).push(d);
+  }
 
   const box = document.getElementById('pluginRows');
   box.innerHTML = '';
 
-  for (const name of all) {
-    const on = mounted.includes(name);
+  for (const kind of order) {
+    const rows = groups.get(kind);
+    if (!rows || !rows.length) continue;
 
-    const row = document.createElement('div');
-    row.className = 'switchrow';
+    const head = document.createElement('div');
+    head.className = 'empty';
+    head.style.marginTop = '10px';
+    head.style.textTransform = 'uppercase';
+    head.style.letterSpacing = '0.08em';
+    head.style.fontSize = '10.5px';
+    head.textContent = kind + ' (' + rows.length + ')';
+    box.appendChild(head);
 
-    const sw = document.createElement('button');
-    sw.type = 'button';
-    sw.className = 'switch' + (on ? ' on' : '');
-    sw.title = on ? 'mounted — click to take it out' : 'not mounted — click to add it';
+    for (const d of rows) {
+      const isOn = on.has(d.name);
 
-    const label = document.createElement('span');
-    label.textContent = name;
-    label.style.fontFamily = 'var(--mono)';
-    label.style.fontSize = '12.5px';
+      const row = document.createElement('div');
+      row.className = 'switchrow';
 
-    sw.addEventListener('click', async () => {
-      sw.disabled = true;
-      const res = await fetch('/api/tree/set', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, on: !on }),
+      const sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = 'switch' + (isOn ? ' on' : '');
+      sw.title = d.vital
+        ? 'this one probably should stay — click anyway to take it out'
+        : isOn
+          ? 'mounted — click to take it out'
+          : 'not mounted — click to add it';
+
+      const label = document.createElement('span');
+      label.style.fontFamily = 'var(--mono)';
+      label.style.fontSize = '12.5px';
+      label.textContent = d.name;
+
+      if (d.what) {
+        const what = document.createElement('span');
+        what.className = 'meta';
+        what.style.display = 'block';
+        what.style.fontFamily = 'inherit';
+        what.style.fontSize = '11px';
+        what.textContent = d.what;
+        label.appendChild(what);
+      }
+
+      sw.addEventListener('click', async () => {
+        sw.disabled = true;
+        const res = await fetch('/api/tree/set', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: d.name, on: !isOn }),
+        });
+        saveNote.textContent = res.ok
+          ? d.name + (isOn ? ' taken out' : ' added')
+          : await res.text();
+        drawPlugins();
       });
-      saveNote.textContent = res.ok
-        ? name + (on ? ' taken out' : ' added')
-        : await res.text();
-      drawPlugins();
-    });
 
-    row.appendChild(sw);
-    row.appendChild(label);
-    box.appendChild(row);
+      row.appendChild(sw);
+      row.appendChild(label);
+      box.appendChild(row);
+    }
   }
 }
 
