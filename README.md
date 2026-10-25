@@ -69,7 +69,9 @@ column on the right. The sidebar folds to a narrow rail, and the details column
 stays closed unless there is something to put in it — a plugin can contribute a
 panel, and it appears in the place it asked for.
 
-Settings is a screen rather than a set of flags. The model is chosen from a list,
+Settings is a screen rather than a set of flags, and each of its sections — General,
+Permissions, Plugins, Providers — is a plugin that can be switched off, taking its
+tab with it. The model is chosen from a list,
 the workspace and the guard's lists are edited as rows you add to and remove
 from, every plugin is listed with a switch, and the providers are listed with the
 ones added from there. Switching a plugin takes it out of the running harness;
@@ -184,14 +186,16 @@ Which plugins mount is decided by `lola.yaml`, not by the code:
 ```yaml
 plugins:
   - standard
-  - greet
   - openai
+  - llmrouter
   - sessions
   - agent_loop
   - read_file
   - write_file
   - run_shell
-  - tui
+  - keep
+  - tree
+  - web
 ```
 
 Add a line to mount a plugin. Delete a line to drop it. The config decides.
@@ -403,6 +407,11 @@ tree, sessions that save to disk and resume, the workspace bounding, and the gua
 with its policy in the config. Tools, commands, panes, modes and providers are all
 contributions a plugin makes.
 
+Where model calls go is a plugin — `llmrouter` — rather than part of the harness,
+so which endpoints exist and what shape each speaks is something you extend rather
+than something you patch. The settings screen is four plugins, one per section, and
+the page holds no settings markup at all.
+
 The page is the main interface: sessions, a settings screen for the model, the
 workspace and the guard, a plugins screen that mounts and unmounts while the
 harness runs, a mode chip, provider switching, and approvals in the transcript. A
@@ -414,6 +423,14 @@ them to a release.
 
 Not yet: anything that writes a plugin for you, and a compacted conversation when
 one gets long. There are no sub-agents and no MCP.
+
+## Writing a plugin
+
+[`docs/writing-a-plugin.md`](docs/writing-a-plugin.md) covers the two methods a
+plugin has, the seams it can ask for, the two ways to build a settings section, and
+the rules that came out of getting it wrong — taking back what you offered, doing
+nothing when a seam is nil, and describing rather than drawing when the frontend
+already knows how.
 
 ## Where the shape came from
 
