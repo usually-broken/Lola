@@ -1337,8 +1337,16 @@ async function loadSessions() {
 async function resumeSession(id) {
   // Switching sessions starts fresh: half-typed text belongs to the session
   // you left, not the one you arrived in.
-  input.value = '';
-  input.style.height = 'auto';
+  //
+  // The box is drawn by the composer plugin now, not by this page, so it is
+  // asked for by its place rather than held in a variable. Reaching for a
+  // variable that no longer exists threw here and stopped the switch before it
+  // was ever sent.
+  const field = document.querySelector('[data-composer] textarea');
+  if (field) {
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 
   const res = await fetch('/api/command', {
     method: 'POST',
