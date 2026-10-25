@@ -714,6 +714,62 @@ button:disabled { opacity: 0.5; cursor: default; }
   color: var(--accent);
 }
 
+/* One type scale for every section of the panel. A section may vary within
+   itself — a label over a value, a heading over its rows — but each section uses
+   the same variation, so the four read as one panel. */
+.sheet .pane .intro {
+  margin: 4px 0 14px;
+  max-width: 66ch;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.sheet .pane .group-heading {
+  margin: 20px 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sheet .pane .group-heading .count { opacity: 0.6; }
+.sheet .pane .switchrow { padding: 7px 0; }
+
+.sheet .pane .switchname {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+/* A list row reads the same whatever section it is in: the guard lists, the
+   provider list and the switches all sit on one line of the same size. */
+.sheet .pane > .row,
+.sheet .pane #providerRows .row {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 7px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* The add form is a row of boxes, not a list row. */
+.sheet .pane > .row input { font-family: var(--sans); font-size: 13px; }
+
+.sheet .pane .switchname .meta {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .sheet label {
   display: block;
   margin-bottom: 12px;
