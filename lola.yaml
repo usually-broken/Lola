@@ -34,6 +34,9 @@ plugins:
   - composer
   # tree is the list of what is in the tree, and the switches that change it.
   - tree
+  # sessionlist serves the list of conversations, so the page does not have to
+  # know what a saved conversation looks like.
+  - sessionlist
   # keep remembers choices between runs — the model, the mode, and anything a
   # future plugin wants kept. Without it, settings live in memory and are gone
   # when the harness stops.

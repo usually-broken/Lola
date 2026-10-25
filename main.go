@@ -76,6 +76,46 @@ func (c consentOf) SetMode(name string) error {
 	return c.rules.SetMode(m)
 }
 
+// sessionsOf is the conversation store seen through the seam on Deps. The store
+// itself is chosen after the tree is built — it may come from a keeper plugin —
+// so this reads through a pointer that is filled in once the tree is up.
+type sessionsOf struct {
+	store *session.Store
+}
+
+// List is every saved conversation, newest first.
+func (s *sessionsOf) List() ([]plugin.SessionInfo, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("no conversation store")
+	}
+
+	saved, err := s.store.List()
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]plugin.SessionInfo, 0, len(saved))
+	for _, sess := range saved {
+		out = append(out, plugin.SessionInfo{
+			ID:       sess.ID,
+			Title:    sess.Title,
+			Updated:  sess.Updated,
+			Pinned:   sess.Pinned,
+			Archived: sess.Archived,
+			Count:    len(sess.Messages),
+		})
+	}
+	return out, nil
+}
+
+// Delete removes one conversation by id.
+func (s *sessionsOf) Delete(id string) error {
+	if s.store == nil {
+		return fmt.Errorf("no conversation store")
+	}
+	return s.store.Delete(id)
+}
+
 // treeControl is the plugin tree, seen through the seam on Deps. It is what
 // lets an interface list the harness's parts and toggle them while it runs.
 type treeControl struct {
@@ -179,6 +219,11 @@ func main() {
 		Contributions: contributions.New(),
 		Routes:        routes.New(),
 	}
+
+	// The conversation store is decided after the tree is up — it may come from
+	// a keeper plugin — so the seam is handed over now and filled in later.
+	conversations := &sessionsOf{}
+	deps.Sessions = conversations
 	control := &treeControl{deps: deps}
 	deps.Plugins = control
 
@@ -271,6 +316,7 @@ func main() {
 	if keeper, ok := plugin.Find[session.Keeper](control); ok {
 		sessionStore = keeper.Sessions()
 	}
+	conversations.store = sessionStore
 
 	// A frontend, when one is asked for by name. Which frontends exist is the
 	// tree's business rather than this program's: anything mounted that is one

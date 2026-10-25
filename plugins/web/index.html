@@ -1322,7 +1322,16 @@ async function loadSessions() {
       row.appendChild(del);
       sessionsBox.appendChild(row);
     }
-  } catch { /* leave the list as it was */ }
+  } catch {
+    // If nothing is offering the list any more, say so rather than leaving a
+    // stale one on screen: a plugin switched off in the tree should look
+    // switched off, not frozen.
+    sessionsBox.innerHTML = '';
+    const none = document.createElement('div');
+    none.className = 'empty';
+    none.textContent = 'none yet';
+    sessionsBox.appendChild(none);
+  }
 }
 
 async function resumeSession(id) {
@@ -1336,7 +1345,14 @@ async function resumeSession(id) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ line: '/resume ' + id }),
   });
-  if (!res.ok) add('msg err', await res.text());
+  if (!res.ok) { add('msg err', await res.text()); return; }
+
+  // Redraw here rather than waiting to be told. The harness does broadcast the
+  // switch, but a page that only ever redraws when it hears an event sits on
+  // the old conversation for as long as the event is missed — with no error to
+  // show for it.
+  await loadHistory();
+  loadSessions();
 }
 
 // Redraw the conversation from the harness's own history, which is what makes

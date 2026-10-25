@@ -128,38 +128,6 @@ func TestStateReportsTheRuntime(t *testing.T) {
 	}
 }
 
-func TestSessionsAreListed(t *testing.T) {
-	u := newUI(t, &plainAgent{})
-	if err := u.store.Save(&session.Session{ID: "abc123", Title: "a chat"}); err != nil {
-		t.Fatal(err)
-	}
-
-	rec := httptest.NewRecorder()
-	u.sessions(rec, httptest.NewRequest(http.MethodGet, "/api/sessions", nil))
-
-	var rows []sessionRow
-	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
-		t.Fatalf("sessions should be JSON: %v", err)
-	}
-	if len(rows) != 1 || rows[0].Title != "a chat" {
-		t.Fatalf("rows = %+v", rows)
-	}
-}
-
-func TestAnEmptySessionStoreIsNotAnError(t *testing.T) {
-	u := newUI(t, &plainAgent{})
-	rec := httptest.NewRecorder()
-
-	u.sessions(rec, httptest.NewRequest(http.MethodGet, "/api/sessions", nil))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	if strings.TrimSpace(rec.Body.String()) != "[]" {
-		t.Fatalf("body = %q, want an empty list", rec.Body.String())
-	}
-}
-
 // --- sending ---------------------------------------------------------------
 
 func TestSendNeedsAPost(t *testing.T) {
