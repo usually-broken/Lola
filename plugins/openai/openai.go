@@ -20,8 +20,8 @@ import (
 )
 
 func init() {
-	plugin.Register("openai", func(plugin.Deps) (core.Plugin, error) {
-		return &Plugin{provider: New(Options{})}, nil
+	plugin.Register("openai", func(d plugin.Deps) (core.Plugin, error) {
+		return &Plugin{provider: New(Options{}), adapters: d.Adapters}, nil
 	})
 }
 
@@ -29,6 +29,7 @@ func init() {
 // provider itself is what consumers use; the plugin's job is to exist in the
 // tree and hand out that provider.
 type Plugin struct {
+	adapters plugin.Adapters
 	provider *Provider
 }
 
@@ -45,7 +46,27 @@ func (p *Plugin) About() plugin.About {
 }
 
 // Setup mounts the plugin. The provider needs nothing set up.
-func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
+func (p *Plugin) Setup() (func() error, error) {
+	// This plugin is a wire format as well as a provider: it says it speaks the
+	// OpenAI shape, so an endpoint can ask for it by name.
+	if p.adapters != nil {
+		p.adapters.Add(kind{})
+	}
+	return func() error { return nil }, nil
+}
+
+// kind is the OpenAI shape, as an adapter a router can find by name.
+type kind struct{}
+
+// Kind is the name a config entry uses to ask for this shape.
+func (kind) Kind() string { return "openai" }
+
+// ProviderFor builds a provider for one endpoint speaking this shape.
+func (kind) ProviderFor(baseURL, apiKey string) llm.Provider {
+	return New(Options{BaseURL: baseURL, APIKey: apiKey})
+}
+
+var _ plugin.Kind = kind{}
 
 // Provider returns the model adapter this plugin contributes.
 func (p *Plugin) Provider() llm.Provider { return p.provider }

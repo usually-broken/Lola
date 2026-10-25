@@ -1021,6 +1021,7 @@ type router = plugin.Router
 type providerRow struct {
 	Name    string `json:"name"`
 	URL     string `json:"url"`
+	Kind    string `json:"kind,omitempty"`
 	KeyFrom string `json:"keyFrom,omitempty"`
 	Current bool   `json:"current"`
 }
@@ -1110,6 +1111,10 @@ type providerAddRequest struct {
 	// or the key itself. The screen asks for the variable name, because a key
 	// written down is a key written down.
 	Key string `json:"key"`
+
+	// Kind is the wire format the endpoint speaks. Empty means "openai", which
+	// is what everything that existed before there was a choice means.
+	Kind string `json:"kind"`
 }
 
 // providersAdd makes an endpoint available. Adding one already there replaces
@@ -1136,7 +1141,7 @@ func (u *ui) providersAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := sw.Add(plugin.ProviderSpec{Name: req.Name, URL: req.URL, Key: req.Key}); err != nil {
+	if err := sw.Add(plugin.ProviderSpec{Name: req.Name, URL: req.URL, Key: req.Key, Kind: req.Kind}); err != nil {
 		http.Error(w, "web: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1145,7 +1150,7 @@ func (u *ui) providersAdd(w http.ResponseWriter, r *http.Request) {
 	u.broadcast(event{Kind: "state"})
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(providerRow{Name: req.Name, URL: req.URL})
+	_ = json.NewEncoder(w).Encode(providerRow{Name: req.Name, URL: req.URL, Kind: req.Kind})
 }
 
 type providerRemoveRequest struct {

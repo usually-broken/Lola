@@ -30,6 +30,9 @@ type Entry struct {
 	// URL is the endpoint root, without /chat/completions.
 	URL string `json:"url"`
 
+	// Kind is the wire format this endpoint speaks. Empty is "openai".
+	Kind string `json:"kind,omitempty"`
+
 	// KeyFrom says where the key comes from, for a page to show: the name of an
 	// environment variable, or "config" when it was written into the file. It is
 	// never the key. Empty means the endpoint needs none.
@@ -284,6 +287,9 @@ type Spec struct {
 	// Key is either the name of an environment variable to read the key from,
 	// or the key itself. Empty means the endpoint needs none.
 	Key string
+
+	// Kind is the wire format this endpoint speaks: "openai" when empty.
+	Kind string
 }
 
 // Entries turns config specs into entries, working out for each one whether its
