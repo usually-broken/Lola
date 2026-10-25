@@ -116,6 +116,70 @@ func (s *sessionsOf) Delete(id string) error {
 	return s.store.Delete(id)
 }
 
+// settingsOf is the settings service, seen through the seam on Deps. Like the
+// conversation store it is created after the tree is up, because a keeper can
+// be what makes settings outlive a run, so this reads through a pointer that is
+// filled in once the runtime is assembled.
+type settingsOf struct {
+	live *settings.Settings
+}
+
+// Read is the current settings, as plain data a screen can draw.
+func (s *settingsOf) Read() plugin.SettingsView {
+	if s.live == nil {
+		return plugin.SettingsView{}
+	}
+	snap := s.live.Snapshot()
+	return plugin.SettingsView{
+		Model:       snap.Model,
+		Mode:        snap.Mode,
+		Source:      snap.Source,
+		Workspace:   snap.Workspace,
+		Protected:   snap.Protected,
+		Gated:       snap.Gated,
+		Dangerous:   snap.Dangerous,
+		ConfigPath:  snap.ConfigPath,
+		SessionsDir: snap.SessionsDir,
+	}
+}
+
+// Write applies one named change. An unknown name is an error rather than a
+// shrug: a screen that thinks it saved something should find out it did not.
+func (s *settingsOf) Write(what, value string) error {
+	if s.live == nil {
+		return fmt.Errorf("settings: nothing here keeps settings")
+	}
+
+	switch what {
+	case "model":
+		s.live.SetModel(value)
+		return nil
+	case "source":
+		s.live.SetSource(value)
+		return nil
+	case "mode":
+		return s.live.SetMode(value)
+	case "workspace":
+		var dirs []string
+		if err := json.Unmarshal([]byte(value), &dirs); err != nil {
+			return fmt.Errorf("workspace: %w", err)
+		}
+		return s.live.SetWorkspace(dirs...)
+	case "guard":
+		var rules struct {
+			Protected []string `json:"protected"`
+			Gated     []string `json:"gated"`
+			Dangerous []string `json:"dangerous"`
+		}
+		if err := json.Unmarshal([]byte(value), &rules); err != nil {
+			return fmt.Errorf("guard: %w", err)
+		}
+		s.live.SetGuard(rules.Protected, rules.Gated, rules.Dangerous)
+		return nil
+	}
+	return fmt.Errorf("settings: %q is not something this harness can change", what)
+}
+
 // treeControl is the plugin tree, seen through the seam on Deps. It is what
 // lets an interface list the harness's parts and toggle them while it runs.
 type treeControl struct {
@@ -224,6 +288,8 @@ func main() {
 	// a keeper plugin — so the seam is handed over now and filled in later.
 	conversations := &sessionsOf{}
 	deps.Sessions = conversations
+	settingsSeam := &settingsOf{}
+	deps.Settings = settingsSeam
 	control := &treeControl{deps: deps}
 	deps.Plugins = control
 
@@ -329,7 +395,7 @@ func main() {
 				w.SetAddr(*frontendAddr)
 			}
 		}
-		rt, err := buildRuntime(control, toolRegistry, roots, guardRules, *model, *configPath, modelCalls, sessionStore)
+		rt, err := buildRuntime(control, toolRegistry, roots, guardRules, *model, *configPath, modelCalls, sessionStore, settingsSeam)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -521,11 +587,20 @@ func frontendFromTree(plugins plugin.Plugins, name string) (frontend.Frontend, e
 }
 
 // buildRuntime assembles what a frontend needs from the mounted tree.
-func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath string, provider llm.Provider, sessionStore *session.Store) (frontend.Runtime, error) {
+func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath string, provider llm.Provider, sessionStore *session.Store, settingsSeam *settingsOf) (frontend.Runtime, error) {
 	loop, err := agentFromTree(plugins)
 	if err != nil {
 		return frontend.Runtime{}, err
 	}
+
+	live := keepSettings(settings.New(
+		model, roots, guardRules, plugins.Mounted(), plugin.Names(),
+		configPath, sessionsDir(),
+	), plugins)
+	if settingsSeam != nil {
+		settingsSeam.live = live
+	}
+
 	return frontend.Runtime{
 		Agent:       loop,
 		Provider:    provider,
@@ -537,10 +612,7 @@ func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *w
 		SessionsDir: sessionsDir(),
 		Workspace:   roots,
 		Guard:       guardRules,
-		Settings: keepSettings(settings.New(
-			model, roots, guardRules, plugins.Mounted(), plugin.Names(),
-			configPath, sessionsDir(),
-		), plugins),
+		Settings:    live,
 	}, nil
 }
 
