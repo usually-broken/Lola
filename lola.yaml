@@ -25,6 +25,8 @@ plugins:
   - run_shell
   # web_search looks things up and returns the top results.
   - web_search
+  # web_fetch reads one page and returns it as text.
+  - web_fetch
   # modechip puts the mode selector on the interface, and guardchip puts the
   # approval one there. They are plugins like any other: adding another control
   # is adding another plugin.
