@@ -1015,53 +1015,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 <div id="settings" class="overlay" hidden>
   <div class="sheet wide">
     <div class="nav">
-      <button type="button" data-pane="permissions">Permissions</button>
-      <button type="button" data-pane="plugins">Plugins</button>
       <button type="button" data-pane="providers">Providers</button>
     </div>
 
     <div class="pane">
-      <div id="pane-permissions" hidden>
-        <h2>Permissions</h2>
-        <div class="why">What the agent may do without asking. Checked in code before any tool call runs.</div>
-
-        <div class="field">
-          <div class="label">Never touched</div>
-          <div class="why">Refused outright, whatever the answer.</div>
-          <div class="rows" id="protectedRows"></div>
-          <div class="addrow">
-            <input id="protectedAdd" type="text" placeholder="~/path" spellcheck="false">
-            <button id="protectedAddBtn" type="button">Add</button>
-          </div>
-        </div>
-
-        <div class="field">
-          <div class="label">Asks before writing</div>
-          <div class="why">A question appears and waits for a yes or no.</div>
-          <div class="rows" id="gatedRows"></div>
-          <div class="addrow">
-            <input id="gatedAdd" type="text" placeholder="~/path" spellcheck="false">
-            <button id="gatedAddBtn" type="button">Add</button>
-          </div>
-        </div>
-
-        <div class="field">
-          <div class="label">Asks before running</div>
-          <div class="why">Shell commands that need a yes first.</div>
-          <div class="rows" id="dangerousRows"></div>
-          <div class="addrow">
-            <input id="dangerousAdd" type="text" placeholder="rm" spellcheck="false">
-            <button id="dangerousAddBtn" type="button">Add</button>
-          </div>
-        </div>
-      </div>
-
-      <div id="pane-plugins" hidden>
-        <h2>Plugins</h2>
-        <div class="why">Everything the harness is made of. Switching one off takes it out of the running harness — the config file is untouched, so this changes now, not next time.</div>
-        <div id="pluginRows"></div>
-      </div>
-
       <div id="pane-providers" hidden>
         <h2>Providers</h2>
         <div class="why">Where model calls go. Switching takes effect on the next call, not the next restart. Anything added here is saved to a file in the harness home rather than to the config in the repo, so nothing added by a button can ever end up in a commit.</div>
@@ -1523,7 +1480,6 @@ function selectPane(which) {
   for (const pane of sheet.querySelectorAll("[id^='pane-']")) {
     pane.hidden = pane.id !== 'pane-' + which;
   }
-  if (which === 'plugins') drawPlugins();
   if (which === 'providers') drawProviders();
 }
 
@@ -1549,7 +1505,9 @@ async function drawSections() {
 
   const nav = sheet.querySelector('.nav');
   const holder = sheet.querySelector('.pane');
-  const mine = (panes || []).filter((p) => p.slot === 'settings' && (p.body || (p.fields || []).length));
+  const mine = (panes || [])
+    .filter((p) => p.slot === 'settings' && (p.body || p.source || (p.fields || []).length))
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
 
   // Anything offered earlier and not offered now goes, tab and panel: a section
   // switched off must leave nothing behind.
@@ -1570,8 +1528,7 @@ async function drawSections() {
       b.dataset.pane = key;
       b.textContent = pane.title;
       b.addEventListener('click', () => selectPane(key));
-      // Sections sit first: General is the panel General is opened on.
-      nav.insertBefore(b, nav.firstElementChild);
+      nav.appendChild(b);
     }
 
     let section = document.getElementById('pane-' + key);
@@ -1582,120 +1539,54 @@ async function drawSections() {
       holder.appendChild(section);
     }
 
-    if (section.dataset.drawn !== pane.title + (pane.body || '').length) {
-      renderSection(section, pane);
+    // A section that renders itself is redrawn every time: its content changes
+    // as things are switched.
+    if (pane.source || section.dataset.drawn !== pane.title + (pane.body || '').length) {
+      await renderSection(section, pane);
       section.dataset.drawn = pane.title + (pane.body || '').length;
     }
     if (!firstSectionKey) firstSectionKey = key;
   }
+
+  // Sections sit first, in the order they were offered — inserting each at the
+  // front reversed them.
+  // Inserting at the front reverses, so walk the list backwards to end up in
+  // the order the panes asked for.
+  const inOrder = mine.map((p) => nav.querySelector('[data-pane="' + slugOf(p.title) + '"]')).filter(Boolean);
+  for (const b of inOrder.slice().reverse()) nav.insertBefore(b, nav.firstElementChild);
 }
 
 // renderSection puts a section's markup into its pane. The markup is the panel's
 // own, so it carries the ids the save button and the workspace rows already work
 // on: the behaviour comes with it rather than being rebuilt here.
-function renderSection(section, pane) {
-  section.innerHTML = pane.body || '';
-  wireAdders();
-  redrawRows();
-}
-
-// Every plugin the harness knows about, with a switch, grouped by what kind of
-// thing it is and saying what it is for. Switching one acts on the running
-// harness; the config file is untouched, so it comes back on the next start.
-//
-// The kind and the sentence come from the plugin itself, not from a list here:
-// only the plugin knows what it is. A plugin that says nothing is grouped last
-// rather than left out.
-async function drawPlugins() {
-  let data;
-  try {
-    data = await (await fetch('/api/tree')).json();
-  } catch {
-    data = { mounted: [], available: [] };
-  }
-
-  const mounted = data.mounted || [];
-  const described = new Map();
-  for (const m of mounted) described.set(m.name, m);
-
-  const on = new Set(mounted.map((m) => m.name));
-  const all = Array.from(new Set([...on, ...(data.available || [])])).sort();
-
-  const order = ['ui', 'chip', 'tool', 'keeper', 'model', 'core', 'demo', 'other'];
-  const groups = new Map();
-
-  for (const name of all) {
-    const d = described.get(name) || { name, kind: 'other', what: '', vital: false };
-    const kind = order.includes(d.kind) ? d.kind : 'other';
-    if (!groups.has(kind)) groups.set(kind, []);
-    groups.get(kind).push(d);
-  }
-
-  const box = document.getElementById('pluginRows');
-  box.innerHTML = '';
-
-  for (const kind of order) {
-    const rows = groups.get(kind);
-    if (!rows || !rows.length) continue;
-
-    const head = document.createElement('div');
-    head.className = 'empty';
-    head.style.marginTop = '10px';
-    head.style.textTransform = 'uppercase';
-    head.style.letterSpacing = '0.08em';
-    head.style.fontSize = '10.5px';
-    head.textContent = kind + ' (' + rows.length + ')';
-    box.appendChild(head);
-
-    for (const d of rows) {
-      const isOn = on.has(d.name);
-
-      const row = document.createElement('div');
-      row.className = 'switchrow';
-
-      const sw = document.createElement('button');
-      sw.type = 'button';
-      sw.className = 'switch' + (isOn ? ' on' : '');
-      sw.title = d.vital
-        ? 'this one probably should stay — click anyway to take it out'
-        : isOn
-          ? 'mounted — click to take it out'
-          : 'not mounted — click to add it';
-
-      const label = document.createElement('span');
-      label.style.fontFamily = 'var(--mono)';
-      label.style.fontSize = '12.5px';
-      label.textContent = d.name;
-
-      if (d.what) {
-        const what = document.createElement('span');
-        what.className = 'meta';
-        what.style.display = 'block';
-        what.style.fontFamily = 'inherit';
-        what.style.fontSize = '11px';
-        what.textContent = d.what;
-        label.appendChild(what);
-      }
-
-      sw.addEventListener('click', async () => {
-        sw.disabled = true;
-        const res = await fetch('/api/tree/set', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: d.name, on: !isOn }),
-        });
-        saveNote.textContent = res.ok
-          ? d.name + (isOn ? ' taken out' : ' added')
-          : await res.text();
-        drawPlugins();
-      });
-
-      row.appendChild(sw);
-      row.appendChild(label);
-      box.appendChild(row);
+async function renderSection(section, pane) {
+  if (pane.source) {
+    try {
+      section.innerHTML = await (await fetch(pane.source)).text();
+    } catch {
+      section.innerHTML = '<div class="why">this section could not be drawn</div>';
     }
+  } else {
+    section.innerHTML = pane.body || '';
+    wireAdders();
+    redrawRows();
   }
 }
+
+// A switch inside a section asks the plugin that drew it to change the tree, then
+// the section redraws itself: the page relays, it does not decide.
+document.addEventListener('click', async (e) => {
+  const sw = e.target.closest && e.target.closest('[data-switch]');
+  if (!sw) return;
+
+  sw.disabled = true;
+  await fetch('/api/tree/set', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: sw.dataset.switch, on: sw.dataset.on !== '1' }),
+  });
+  await drawSections();
+});
 
 async function openSettings(which) {
   // The panel opens even when nothing is offering settings. A panel that holds
@@ -1743,7 +1634,9 @@ async function openSettings(which) {
 
   saveNote.textContent = '';
   sheet.hidden = false;
-  selectPane(which || firstSectionKey || 'permissions');
+  // Whatever is actually there: a section may be switched off.
+  const fallback = (sheet.querySelector('#settings .nav button') || {}).dataset;
+  selectPane(which || firstSectionKey || (fallback && fallback.pane) || 'plugins');
 }
 
 async function saveSettings() {

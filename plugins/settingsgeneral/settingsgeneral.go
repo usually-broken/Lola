@@ -71,7 +71,7 @@ func (p *Plugin) About() plugin.About {
 // Setup offers the section, and takes it back when unmounted.
 func (p *Plugin) Setup() (func() error, error) {
 	if p.panes != nil {
-		p.panes.Add(plugin.Pane{Slot: Slot, Title: Title, Body: body})
+		p.panes.Add(plugin.Pane{Slot: Slot, Title: Title, Order: 10, Body: body})
 	}
 	return func() error {
 		if p.panes != nil {
