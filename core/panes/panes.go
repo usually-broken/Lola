@@ -49,5 +49,20 @@ func (r *Registry) All() []plugin.Pane {
 	return append([]plugin.Pane(nil), r.panes...)
 }
 
+// Remove takes back every pane with this title, so a section switched off stops
+// being drawn.
+func (r *Registry) Remove(title string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	kept := r.panes[:0]
+	for _, pane := range r.panes {
+		if pane.Title != title {
+			kept = append(kept, pane)
+		}
+	}
+	r.panes = kept
+}
+
 // compile-time: a Registry is what Deps wants.
 var _ plugin.Panes = (*Registry)(nil)

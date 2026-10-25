@@ -94,6 +94,42 @@ type Pane struct {
 	// Rows is what it shows: label and value pairs the frontend lays out
 	// however suits it.
 	Rows []Row `json:"rows,omitempty"`
+
+	// Body is the markup for a panel, when the panel is not made of rows. It is
+	// drawn inside the pane's own container, so the classes it uses are the
+	// frontend's own and it looks like the place it appears in.
+	Body string `json:"body,omitempty"`
+
+	// Fields is a section's controls, described rather than drawn. A frontend
+	// renders them with its own markup, so a section offered by a plugin looks
+	// like the panel it appears in rather than like a form bolted onto it.
+	Fields []Field `json:"fields,omitempty"`
+}
+
+// Field is one control in a section.
+//
+// Described, not drawn: a plugin that supplied its own HTML could not match the
+// panel's styling, and a section that looks like a different program is worse
+// than one that looks like nothing.
+type Field struct {
+	// Key is the setting it edits, and the name posted when saving.
+	Key string `json:"key"`
+
+	// Label is the line above it.
+	Label string `json:"label"`
+
+	// Why is one sentence saying what changing it does.
+	Why string `json:"why,omitempty"`
+
+	// Kind is "text", "select" or "list". Empty means "text".
+	Kind string `json:"kind,omitempty"`
+
+	// Options is for a select. Empty means the frontend fills them itself,
+	// which is what a model list wants.
+	Options []string `json:"options,omitempty"`
+
+	// Placeholder is the hint shown in an empty box.
+	Placeholder string `json:"placeholder,omitempty"`
 }
 
 // Row is one line in a pane.
@@ -111,6 +147,11 @@ type Panes interface {
 
 	// All lists the panes contributed, in the order they were added.
 	All() []Pane
+
+	// Remove takes back the panes a piece of interface offered, by the title it
+	// gave them. A section switched off in the running tree should stop being
+	// drawn, rather than linger until the next restart.
+	Remove(title string)
 }
 
 // Mode is one way the harness can be configured to behave: a named bundle of
