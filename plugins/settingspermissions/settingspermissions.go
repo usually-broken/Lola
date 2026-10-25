@@ -26,7 +26,7 @@ const (
 
 // body is the panel's own Permissions section, ids and all.
 const body = `  <h2>Permissions</h2>
-  <div class="why">What the agent may do without asking. Checked in code before any tool call runs.</div>
+  <p class="intro">What the agent may do without asking. Checked in code before any tool call runs.</p>
 
   <div class="field">
     <div class="label">Never touched</div>

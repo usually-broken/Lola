@@ -142,7 +142,7 @@ func (p *Plugin) html(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 	var b bytes.Buffer
-	b.WriteString(`<h2>Plugins</h2><p style="color:var(--muted);font-size:12.5px;line-height:1.45;margin:4px 0 14px">What is in the tree, and the switches that change it while the harness runs. Nothing here is written to the config: what you switch off comes back on the next start.</p>`)
+	b.WriteString(`<h2>Plugins</h2><p class="intro">What is in the tree, and the switches that change it while the harness runs. Nothing here is written to the config: what you switch off comes back on the next start.</p>`)
 	for _, kind := range order {
 		items := grouped[kind]
 		if len(items) == 0 {
@@ -153,7 +153,7 @@ func (p *Plugin) html(w http.ResponseWriter, r *http.Request) {
 		if label == "" {
 			label = kind
 		}
-		fmt.Fprintf(&b, "<div data-group=\"%s\" style=\"margin:20px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)\">%s <span style=\"opacity:.6\">(%d)</span></div>", kind, label, len(items))
+		fmt.Fprintf(&b, "<div class=\"group-heading\" data-group=\"%s\">%s <span class=\"count\">(%d)</span></div>", kind, label, len(items))
 		for _, item := range items {
 			state := ""
 			title := "not mounted — click to add it"
@@ -167,10 +167,10 @@ func (p *Plugin) html(w http.ResponseWriter, r *http.Request) {
 				title = "this one probably should stay — click anyway to take it out"
 			}
 
-			fmt.Fprintf(&b, "<div class=\"switchrow\" style=\"padding:7px 0\"><button type=\"button\" class=\"switch%s\" data-switch=\"%s\" data-on=\"%s\" title=\"%s\"></button><span class=\"switchname\" style=\"font-family:var(--mono);font-size:13px\">%s",
+			fmt.Fprintf(&b, "<div class=\"switchrow\"><button type=\"button\" class=\"switch%s\" data-switch=\"%s\" data-on=\"%s\" title=\"%s\"></button><span class=\"switchname\">%s",
 				state, item.Name, onFlag, title, item.Name)
 			if item.What != "" {
-				fmt.Fprintf(&b, "<span class=\"meta\" style=\"display:block;font-family:var(--sans);font-size:12px;line-height:1.4;color:var(--muted);margin-top:2px\">%s</span>", item.What)
+				fmt.Fprintf(&b, "<span class=\"meta\">%s</span>", item.What)
 			}
 			b.WriteString("</span></div>")
 		}

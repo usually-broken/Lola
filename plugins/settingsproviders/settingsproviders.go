@@ -26,7 +26,7 @@ const (
 
 // body is the panel's own Providers section.
 const body = `<h2>Providers</h2>
-<div class="why">Where model calls go. Switching takes effect on the next call, not the next restart. Anything added here is saved to a file in the harness home rather than to the config in the repo, so nothing added by a button can ever end up in a commit.</div>
+<p class="intro">Where model calls go. Switching takes effect on the next call, not the next restart. Anything added here is saved to a file in the harness home rather than to the config in the repo, so nothing added by a button can ever end up in a commit.</p>
 <div id="providerRows"></div>
 <div class="row">
   <input id="provAddName" type="text" placeholder="name" spellcheck="false">
