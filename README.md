@@ -185,18 +185,36 @@ Which plugins mount is decided by `lola.yaml`, not by the code:
 
 ```yaml
 plugins:
-  - standard
-  - openai
-  - llmrouter
-  - sessions
-  - agent_loop
+  - standard          # what the harness is: which tools the model may use
+  - greet             # a plugin written to show the shape of things
+  - openai            # one wire format, spoken to any OpenAI-shaped endpoint
+  - llmrouter         # where calls go, and which endpoint is in force
+  - sessions          # where conversations are kept
+  - agent_loop        # the loop: model, tools, approvals, answers
   - read_file
   - write_file
+  - delete_file
   - run_shell
-  - keep
-  - tree
-  - web
+  - web_search
+  - web_fetch
+  - modechip          # the mode selector, as a contribution
+  - guardchip         # how much is asked before acting, as a contribution
+  - health            # a chip showing that the harness is alive
+  - composer          # the box you type into
+  - tree              # the plugins screen, including its own switches
+  - sessionlist       # the list of conversations
+  - speak             # turns a sentence into audio
+  - settingsscreen    # the settings panel's shell
+  - settingsgeneral
+  - settingspermissions
+  - settingsproviders
+  - keep              # keeps one conversation's context across restarts
+  - tui               # a second frontend, for the same harness
+  - web               # the page
 ```
+
+Each line has a one-sentence reason beside it, because a config where every entry
+needs an explanation is one nobody will edit.
 
 Add a line to mount a plugin. Delete a line to drop it. The config decides.
 
@@ -215,6 +233,28 @@ another. Unmount it and nothing is saved, which is what a config without it says
 A running harness can also be changed without touching the file: the page's
 plugins screen mounts and unmounts a plugin while it runs. That affects the run
 in front of you only — the config is still what starts next time.
+
+## Speaking
+
+`speak` is the first half of voice, and it is deliberately small: POST a sentence to
+`/api/voice/speak`, get audio back. It calls a speech endpoint — Ollama's
+`/v1/audio/speech` by default, with `phonon` and the `Everly` voice — and returns the
+WAV directly rather than handing out a URL, because a sentence is small and a second
+round trip costs more than sending it.
+
+The page splits a reply into sentences as it arrives and sends each one off, so the
+first sentence is being spoken while the second is still being written. Nothing in
+the harness knows what a sentence is: the stream is what has the words, so the stream
+decides where they end.
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/voice/speak \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"This is what the harness sounds like."}' --output speech.wav
+```
+
+Model, voice and endpoint can be overridden with `LOLA_SPEAK_MODEL`,
+`LOLA_SPEAK_VOICE` and `LOLA_SPEAK_ENDPOINT`.
 
 ## Modes
 
