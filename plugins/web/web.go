@@ -398,6 +398,14 @@ func (p *Plugin) Do(ctx context.Context, task string, onStep func(tool, args str
 // comes through here too, so a task is started in one place rather than once
 // per caller.
 func (u *ui) do(ctx context.Context, task string, onStep func(tool, args string)) (string, error) {
+	// Text as it is written, so a long answer starts arriving instead of
+	// appearing all at once.
+	if watcher, ok := u.rt.Agent.(interface{ WatchDelta(func(string)) }); ok {
+		watcher.WatchDelta(func(delta string) {
+			u.broadcast(event{Kind: "partial", Text: delta})
+		})
+	}
+
 	// Speech, as it happens: what it says before a tool is a message, and the
 	// page draws it as one rather than as a label on the call.
 	if watcher, ok := u.rt.Agent.(interface{ WatchSay(func(string)) }); ok {

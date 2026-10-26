@@ -123,8 +123,12 @@ func (p *Provider) Name() string { return "openai" }
 // --- wire types -----------------------------------------------------------
 
 type wireFunction struct {
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments,omitempty"`
+	Name string `json:"name"`
+
+	// Arguments is the JSON the tool is called with, carried as a *string*: the
+	// OpenAI shape defines it that way, and sending an object back is rejected
+	// on the next step with a json unmarshal error.
+	Arguments string `json:"arguments"`
 }
 
 type wireToolCall struct {
@@ -180,7 +184,7 @@ func toWireMessages(msgs []llm.Message) []wireMessage {
 			wm.ToolCalls = append(wm.ToolCalls, wireToolCall{
 				ID:       tc.ID,
 				Type:     "function",
-				Function: wireFunction{Name: tc.Name, Arguments: tc.Arguments},
+				Function: wireFunction{Name: tc.Name, Arguments: argumentString(tc.Arguments)},
 			})
 		}
 		out = append(out, wm)
@@ -250,14 +254,16 @@ func (p *Provider) Complete(ctx context.Context, req llm.Request) (llm.Response,
 	msg := parsed.Choices[0].Message
 	resp := llm.Response{Content: msg.Content}
 	for _, tc := range msg.ToolCalls {
+		// Coming in, the arguments are a string; they are decoded into the JSON
+		// object the tool expects.
 		args := tc.Function.Arguments
-		if len(args) == 0 {
-			args = json.RawMessage("{}")
+		if args == "" {
+			args = "{}"
 		}
 		resp.ToolCalls = append(resp.ToolCalls, llm.ToolCall{
 			ID:        tc.ID,
 			Name:      tc.Function.Name,
-			Arguments: args,
+			Arguments: json.RawMessage(args),
 		})
 	}
 	return resp, nil
@@ -305,4 +311,13 @@ func (p *Provider) Models(ctx context.Context) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// argumentString is the arguments as the string the wire format wants. Empty or
+// unreadable arguments become "{}", which is what every tool accepts.
+func argumentString(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return "{}"
+	}
+	return string(raw)
 }

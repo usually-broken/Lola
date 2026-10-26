@@ -242,3 +242,39 @@ func shapeOf(kind string) string {
 	}
 	return kind
 }
+
+// Stream answers through whichever endpoint is in force, handing text back as it
+// arrives when that endpoint can stream.
+//
+// Without this the loop never sees a stream: it asks the router, and a router that
+// only knows Complete makes every provider beneath it look like one that cannot
+// stream. A provider that genuinely cannot is handled by sending its whole answer
+// through in one piece, which is what the caller would have got anyway.
+func (p *Plugin) Stream(ctx context.Context, req llm.Request, onText func(string) error) (llm.Response, error) {
+	reg := p.registry()
+	if reg == nil {
+		return llm.Response{}, fmt.Errorf("llmrouter: nothing set up yet")
+	}
+
+	provider, err := reg.provider()
+	if err != nil {
+		return llm.Response{}, err
+	}
+
+	if streamer, ok := provider.(llm.Streamer); ok {
+		return streamer.Stream(ctx, req, onText)
+	}
+
+	resp, err := provider.Complete(ctx, req)
+	if err != nil {
+		return resp, err
+	}
+	if onText != nil && resp.Content != "" {
+		if err := onText(resp.Content); err != nil {
+			return resp, err
+		}
+	}
+	return resp, nil
+}
+
+var _ llm.Streamer = (*Plugin)(nil)

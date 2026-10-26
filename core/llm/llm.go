@@ -78,3 +78,21 @@ type Provider interface {
 	// Name identifies the provider in logs and configuration.
 	Name() string
 }
+
+// Streamer is a provider that can answer in pieces.
+//
+// It exists as a second interface rather than a method on Provider so a provider
+// that cannot stream is still a provider. Callers that want live text check for
+// it and fall back to one final answer, which is exactly what a model that
+// cannot stream should look like from the other side.
+type Streamer interface {
+	Provider
+
+	// Stream sends the conversation and calls onText with each piece of text as
+	// it arrives, returning the finished Response once the model stops.
+	//
+	// Tool calls arrive as fragments — an argument string split across chunks —
+	// so they are assembled here and returned whole: a caller should never have
+	// to know a call was once in pieces.
+	Stream(ctx context.Context, req Request, onText func(delta string) error) (Response, error)
+}
