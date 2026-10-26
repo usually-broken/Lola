@@ -1230,12 +1230,13 @@ stream.onmessage = (e) => {
 
   switch (ev.kind) {
     case 'user':     add('msg you', ev.text); break;
-    case 'step':     add('step', '', ev.tool); break;
     case 'say':      add('msg lola', ev.text); break;
+    case 'partial':  appendPartial(ev.text); break;
+    case 'step':     keepPartial(); add('step', '', ev.tool); break;
     // A plugin somewhere in the tree has said something about its own work.
     // Drawn the quiet way a step is drawn: it is narration, not the model.
     case 'note':     add('step', ev.text); break;
-    case 'answer':   add('msg lola', ev.text); break;
+    case 'answer':   finishPartial(ev.text); break;
     case 'error':    add('msg err', ev.text); break;
     case 'busy':     setBusy(ev.busy); break;
     case 'command':  add('cmd', ev.text); break;
@@ -2242,6 +2243,60 @@ document.addEventListener('keydown', (e) => {
     field.form.requestSubmit();
   }
 });
+
+// A reply being written is one bubble that grows. Without this the text would
+// arrive as a new line per fragment.
+let liveBubble = null;
+
+function appendPartial(text) {
+  if (!text) return;
+  if (!liveBubble) {
+    liveBubble = document.createElement('div');
+    liveBubble.className = 'msg lola';
+    lines.appendChild(liveBubble);
+  }
+  liveBubble.textContent += text;
+  followTheReply();
+}
+
+// The answer that arrives after the text was already drawn is the same text.
+// Redrawing it would replace what the person just watched being written with a
+// block, so the bubble is kept when it already says the right thing.
+function finishPartial(text) {
+  if (liveBubble) {
+    const already = liveBubble.textContent.trim() === (text || '').trim();
+    if (already) {
+      // The bubble already says it. Keep it, and stop tracking it.
+      liveBubble = null;
+      return;
+    }
+    closePartial();
+  }
+  add('msg lola', text);
+}
+
+// Follow the reply as it is written, but never fight the person: if they have
+// scrolled up to read something, leave them where they are.
+function followTheReply() {
+  if (!atBottom) return;
+  transcript.scrollTo({ top: transcript.scrollHeight, behavior: 'smooth' });
+  atBottom = true;
+}
+
+// A tool is about to run: whatever was being written is finished — it is the
+// sentence explaining the call — so it stays, and stops being appended to.
+function keepPartial() {
+  liveBubble = null;
+}
+
+// The finished message replaces the live one: it is drawn from the answer event
+// or from history, so the scratch bubble must not survive alongside it.
+function closePartial() {
+  if (liveBubble) {
+    liveBubble.remove();
+    liveBubble = null;
+  }
+}
 
 // Grow the box with the text, up to a point.
 document.addEventListener('input', (e) => {

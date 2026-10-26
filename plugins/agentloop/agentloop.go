@@ -55,6 +55,11 @@ type Plugin struct {
 
 	// OnSay is called with anything the model says during a run.
 	OnSay func(text string)
+
+	// OnDelta is called with each piece of text as it arrives, when the model
+	// adapter can stream. OnSay is for a whole sentence before a tool call;
+	// this is for the sentence being written.
+	OnDelta func(delta string)
 }
 
 // Name identifies this plugin.
@@ -212,11 +217,33 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 	defs := p.toolDefs()
 
 	for step := 1; step <= maxSteps; step++ {
-		resp, err := provider.Complete(ctx, llm.Request{
+		req := llm.Request{
 			Model:    model,
 			Messages: p.conv.Messages(),
 			Tools:    defs,
-		})
+		}
+
+		// Stream when the adapter can, so text reaches the person as it is
+		// written rather than all at once at the end.
+		var (
+			resp llm.Response
+			err  error
+		)
+		streamed := false
+		if s, ok := provider.(llm.Streamer); ok {
+			resp, err = s.Stream(ctx, req, func(delta string) error {
+				if delta == "" {
+					return nil
+				}
+				streamed = true
+				if p.OnDelta != nil {
+					p.OnDelta(delta)
+				}
+				return nil
+			})
+		} else {
+			resp, err = provider.Complete(ctx, req)
+		}
 		if err != nil {
 			return agent.Result{}, fmt.Errorf("agent: step %d: %w", step, err)
 		}
@@ -235,7 +262,7 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 		// Anything it said on the way to asking for a tool is a message in its
 		// own right. The final message is not reported here: it is the answer,
 		// and reporting it as well would draw it twice.
-		if resp.Content != "" && len(resp.ToolCalls) > 0 && p.OnSay != nil {
+		if resp.Content != "" && len(resp.ToolCalls) > 0 && p.OnSay != nil && !streamed {
 			p.OnSay(resp.Content)
 		}
 
@@ -291,6 +318,11 @@ func (p *Plugin) runTool(ctx context.Context, call llm.ToolCall) llm.Message {
 // caller can watch the loop work without knowing what kind of plugin this is.
 func (p *Plugin) Watch(onStep agent.StepFunc) {
 	p.OnStep = onStep
+}
+
+// WatchDelta registers a function called with text as it is generated.
+func (p *Plugin) WatchDelta(onDelta func(string)) {
+	p.OnDelta = onDelta
 }
 
 // WatchSay registers a function called with anything the model says mid-run.
