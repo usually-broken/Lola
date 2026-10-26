@@ -43,6 +43,9 @@ plugins:
   # sessionlist serves the list of conversations, so the page does not have to
   # know what a saved conversation looks like.
   - sessionlist
+  # speak says a sentence out loud, which is the test half of voice: the page
+  # decides what a sentence is, and this turns it into audio.
+  - speak
   # settingsscreen reads and changes what the harness is set to.
   - settingsscreen
   # settingsgeneral is the General section of the settings panel.

@@ -2257,12 +2257,14 @@ function appendPartial(text) {
   }
   liveBubble.textContent += text;
   followTheReply();
+  collectForSpeech(text);
 }
 
 // The answer that arrives after the text was already drawn is the same text.
 // Redrawing it would replace what the person just watched being written with a
 // block, so the bubble is kept when it already says the right thing.
 function finishPartial(text) {
+  flushSpeech();
   if (liveBubble) {
     const already = liveBubble.textContent.trim() === (text || '').trim();
     if (already) {
@@ -2273,6 +2275,80 @@ function finishPartial(text) {
     closePartial();
   }
   add('msg lola', text);
+}
+
+// Speaking, for the test: every reply is read out as it arrives.
+//
+// A sentence is finished when it stops being written, so the cut happens on the
+// full stop rather than at the end of the answer — the first sentence starts
+// playing while the second is still being generated. A run-on with no punctuation
+// is cut at a word boundary rather than waiting for a full stop that may never come.
+let speechBuffer = '';
+const speechQueue = [];
+let speaking = false;
+
+const SPEECH_CUT = 120;
+
+function collectForSpeech(text) {
+  speechBuffer += text;
+  let cut;
+  while ((cut = sentenceEnd(speechBuffer)) > 0) {
+    const sentence = speechBuffer.slice(0, cut).trim();
+    speechBuffer = speechBuffer.slice(cut);
+    if (sentence) enqueueSpeech(sentence);
+  }
+  if (speechBuffer.length > SPEECH_CUT) {
+    const space = speechBuffer.lastIndexOf(' ', SPEECH_CUT);
+    const at = space > 20 ? space : SPEECH_CUT;
+    const sentence = speechBuffer.slice(0, at).trim();
+    speechBuffer = speechBuffer.slice(at);
+    if (sentence) enqueueSpeech(sentence);
+  }
+}
+
+// sentenceEnd finds where the first finished sentence ends, or -1. A dot between
+// digits or inside a short abbreviation is not an ending.
+function sentenceEnd(s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c !== '.' && c !== '!' && c !== '?') continue;
+    const next = s[i + 1];
+    if (next && next !== ' ' && next !== '\n') continue;   // 3.5, e.g.
+    if (c === '.' && i > 0 && /[0-9]/.test(s[i - 1])) continue;
+    return i + 1;
+  }
+  return -1;
+}
+
+// Whatever has been written but not yet said is said when the reply ends.
+function flushSpeech() {
+  const rest = speechBuffer.trim();
+  speechBuffer = '';
+  if (rest) enqueueSpeech(rest);
+}
+
+function enqueueSpeech(text) {
+  speechQueue.push(text);
+  if (!speaking) playNextSpeech();
+}
+
+function playNextSpeech() {
+  const next = speechQueue.shift();
+  if (!next) { speaking = false; return; }
+  speaking = true;
+  fetch('/api/voice/speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: next })
+  })
+    .then(r => r.ok ? r.blob() : Promise.reject(new Error('speak said ' + r.status)))
+    .then(blob => {
+      const audio = new Audio(URL.createObjectURL(blob));
+      audio.onended = () => { URL.revokeObjectURL(audio.src); playNextSpeech(); };
+      audio.onerror = () => playNextSpeech();
+      audio.play().catch(() => playNextSpeech());   // autoplay blocked: skip ahead
+    })
+    .catch(() => playNextSpeech());
 }
 
 // Follow the reply as it is written, but never fight the person: if they have
