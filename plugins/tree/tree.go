@@ -108,7 +108,7 @@ func (p *Plugin) html(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	order := []string{"ui", "chip", "tool", "keeper", "model", "core", "demo", "other"}
+	order := []string{"ui", "prompt", "chip", "tool", "keeper", "model", "core", "demo", "other"}
 	grouped := make(map[string][]entry)
 	for _, row := range rows {
 		kind := row.Kind
@@ -130,6 +130,7 @@ func (p *Plugin) html(w http.ResponseWriter, r *http.Request) {
 	// Group headings are words, not the names of the constants behind them.
 	heading := map[string]string{
 		"ui":     "Interface",
+		"prompt": "Prompt",
 		"chip":   "Chips",
 		"tool":   "Tools",
 		"keeper": "Keepers",
