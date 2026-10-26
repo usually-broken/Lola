@@ -52,6 +52,12 @@ const (
 	// KindModel is where the thinking happens.
 	KindModel = "model"
 
+	// KindPrompt is something that contributes to what the model is told before
+	// anything else. A kind of its own because prompt contributions are read as
+	// one document, so they belong together rather than scattered by what else
+	// they happen to do.
+	KindPrompt = "prompt"
+
 	// KindCore is the machinery a harness cannot do without.
 	KindCore = "core"
 )

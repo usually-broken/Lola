@@ -32,7 +32,7 @@ func (p *Plugin) Name() string { return "promptdemo" }
 
 func (p *Plugin) About() plugin.About {
 	return plugin.About{
-		Kind: plugin.KindChip,
+		Kind: plugin.KindPrompt,
 		What: "A demonstration: contributes one fact to the prompt, so it can be seen arriving.",
 	}
 }

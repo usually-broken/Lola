@@ -38,7 +38,7 @@ func (p *Plugin) Name() string { return "promptcore" }
 
 func (p *Plugin) About() plugin.About {
 	return plugin.About{
-		Kind: plugin.KindCore,
+		Kind: plugin.KindPrompt,
 		What: "How the model is asked to behave: say what you are about to do, then do it, without padding.",
 	}
 }
