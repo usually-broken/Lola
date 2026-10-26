@@ -20,6 +20,7 @@ import (
 	"github.com/usually-broken/lola/core/home"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	prompts "github.com/usually-broken/lola/core/prompt"
 	"github.com/usually-broken/lola/core/routes"
 	"github.com/usually-broken/lola/core/session"
 	"github.com/usually-broken/lola/core/settings"
@@ -282,6 +283,7 @@ func main() {
 		Panes:         panes.New(),
 		Contributions: contributions.New(),
 		Routes:        routes.New(),
+		Prompt:        prompts.New(),
 	}
 
 	// The conversation store is decided after the tree is up — it may come from

@@ -24,6 +24,8 @@ import (
 	_ "github.com/usually-broken/lola/plugins/llmrouter"
 	_ "github.com/usually-broken/lola/plugins/modechip"
 	_ "github.com/usually-broken/lola/plugins/openai"
+	_ "github.com/usually-broken/lola/plugins/promptcore"
+	_ "github.com/usually-broken/lola/plugins/promptdemo"
 	_ "github.com/usually-broken/lola/plugins/readfile"
 	_ "github.com/usually-broken/lola/plugins/runshell"
 	_ "github.com/usually-broken/lola/plugins/sessionlist"

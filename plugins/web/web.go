@@ -28,6 +28,7 @@ import (
 	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/prompt"
 	"github.com/usually-broken/lola/core/routes"
 	"github.com/usually-broken/lola/core/session"
 	"github.com/usually-broken/lola/core/tools"
@@ -42,7 +43,7 @@ const DefaultAddr = "127.0.0.1:8765"
 
 func init() {
 	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, modes: d.Modes, contributions: d.Contributions, routes: d.Routes, ui: &ui{}}, nil
+		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, modes: d.Modes, contributions: d.Contributions, routes: d.Routes, ui: &ui{prompt: d.Prompt}}, nil
 	})
 }
 
@@ -148,6 +149,9 @@ type ui struct {
 	contributions plugin.Contributions
 	routes        *routes.Registry
 
+	// prompt is what the model is told, shown part by part at /api/prompt.
+	prompt *prompt.Registry
+
 	mu      sync.Mutex
 	clients map[chan event]struct{}
 
@@ -195,6 +199,7 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", u.index)
 	mux.HandleFunc("/api/state", u.state)
+	mux.HandleFunc("/api/prompt", u.promptGet)
 	mux.HandleFunc("/api/events", u.events)
 	mux.HandleFunc("/api/send", u.send)
 	mux.HandleFunc("/api/command", u.command)
@@ -1227,3 +1232,26 @@ var (
 	_ core.Plugin                            = (*Plugin)(nil)
 	_ frontend.Frontend                      = (*ui)(nil)
 )
+
+// promptGet shows what the model is told before anything else, part by part.
+//
+// It exists because "why did it know that" should have an answer you can look at:
+// a part that is in the prompt names itself, and a part that is missing does not
+// appear at all — which is the same information read the other way.
+func (u *ui) promptGet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "prompt: GET only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	parts := []prompt.Part{}
+	if u.prompt != nil {
+		parts = u.prompt.Parts()
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"parts": parts,
+		"count": len(parts),
+	})
+}
