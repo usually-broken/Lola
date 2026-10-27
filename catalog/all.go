@@ -41,6 +41,7 @@ import (
 	_ "github.com/usually-broken/lola/plugins/standard"
 	_ "github.com/usually-broken/lola/plugins/tree"
 	_ "github.com/usually-broken/lola/plugins/tui"
+	_ "github.com/usually-broken/lola/plugins/voice"
 	_ "github.com/usually-broken/lola/plugins/web"
 	_ "github.com/usually-broken/lola/plugins/webfetch"
 	_ "github.com/usually-broken/lola/plugins/websearch"
