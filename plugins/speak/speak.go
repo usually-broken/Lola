@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -59,7 +60,7 @@ func (p *Plugin) Name() string { return "speak" }
 // About says what this is, so the plugins screen can group it.
 func (p *Plugin) About() plugin.About {
 	return plugin.About{
-		Kind: plugin.KindTool,
+		Kind: plugin.KindVoice,
 		What: "Says a sentence out loud, so an interface can speak a reply instead of printing it.",
 	}
 }
@@ -118,13 +119,17 @@ func (p *Plugin) speak(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The file wins over the environment, and the environment over the default: a
+	// person changing a setting should not have to restart anything.
+	cfg := settingsFile()
+
 	voice := strings.TrimSpace(ask.Voice)
 	if voice == "" {
-		voice = setting("LOLA_SPEAK_VOICE", DefaultVoice)
+		voice = firstNonEmpty(cfg.Voice, setting("LOLA_SPEAK_VOICE", DefaultVoice))
 	}
 
 	body, err := json.Marshal(map[string]string{
-		"model": setting("LOLA_SPEAK_MODEL", DefaultModel),
+		"model": firstNonEmpty(cfg.Model, setting("LOLA_SPEAK_MODEL", DefaultModel)),
 		"voice": voice,
 		"input": text,
 	})
@@ -134,7 +139,7 @@ func (p *Plugin) speak(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
-		setting("LOLA_SPEAK_ENDPOINT", DefaultEndpoint), bytes.NewReader(body))
+		firstNonEmpty(cfg.Endpoint, setting("LOLA_SPEAK_ENDPOINT", DefaultEndpoint)), bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, "speak: "+err.Error(), http.StatusInternalServerError)
 		return
@@ -182,4 +187,38 @@ func (p *Plugin) sentences(w http.ResponseWriter, r *http.Request) {
 		"sentences": parts,
 		"count":     len(parts),
 	})
+}
+
+// spokenSettings is the part of the voice settings this plugin cares about.
+type spokenSettings struct {
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Voice    string `json:"voice"`
+}
+
+// settingsFile is the same file the voice plugin writes, read fresh each call so a
+// change lands on the next sentence rather than the next restart.
+func settingsFile() spokenSettings {
+	var out spokenSettings
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return out
+	}
+	body, err := os.ReadFile(filepath.Join(home, ".lola", "voice.json"))
+	if err != nil {
+		return out
+	}
+	json.Unmarshal(body, &out)
+	return out
+}
+
+// firstNonEmpty takes the first value that says something.
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }

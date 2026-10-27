@@ -13,7 +13,7 @@ import (
 
 // maxRunOn is where a sentence with no punctuation is cut, at a word boundary. Long
 // enough to hold a clause, short enough that speech starts before the paragraph ends.
-const maxRunOn = 120
+const maxRunOn = 240
 
 // Split breaks text into the sentences it will be spoken as.
 //
@@ -23,27 +23,29 @@ const maxRunOn = 120
 // punctuate still gets spoken in pieces rather than one enormous breath.
 func Split(text string) []string {
 	var out []string
-	rest := strings.TrimSpace(text)
 
-	for rest != "" {
-		cut := sentenceEnd(rest)
-		if cut > 0 {
-			if sentence := strings.TrimSpace(rest[:cut]); sentence != "" {
+	// Everything here works in runes. Slicing a string by a rune count cuts bytes, which
+	// is how an em dash ended up split down the middle and arrived as mojibake.
+	rest := []rune(strings.TrimSpace(text))
+
+	for len(rest) > 0 {
+		if cut := sentenceEnd(rest); cut > 0 {
+			if sentence := strings.TrimSpace(string(rest[:cut])); sentence != "" {
 				out = append(out, sentence)
 			}
-			rest = strings.TrimSpace(rest[cut:])
+			rest = []rune(strings.TrimSpace(string(rest[cut:])))
 			continue
 		}
 
 		if len(rest) > maxRunOn {
-			if sentence, remainder := cutAtWord(rest); sentence != "" {
+			if sentence, remainder := cutAtWord(string(rest)); sentence != "" {
 				out = append(out, sentence)
-				rest = remainder
+				rest = []rune(remainder)
 				continue
 			}
 		}
 
-		out = append(out, rest)
+		out = append(out, strings.TrimSpace(string(rest)))
 		break
 	}
 
@@ -51,10 +53,13 @@ func Split(text string) []string {
 }
 
 // sentenceEnd is where the first finished sentence ends, or -1 if none does.
-func sentenceEnd(s string) int {
-	runes := []rune(s)
+func sentenceEnd(runes []rune) int {
 	for i := 0; i < len(runes); i++ {
 		c := runes[i]
+		// An em dash is an ending too — it is how somebody writes a spoken pause.
+		if c == '—' {
+			return i + 1
+		}
 		if c != '.' && c != '!' && c != '?' {
 			continue
 		}
@@ -104,9 +109,16 @@ func cutAtWord(s string) (string, string) {
 		limit = len(runes)
 	}
 
-	for i := limit; i > limit/2; i-- {
-		if unicode.IsSpace(runes[i]) {
-			return strings.TrimSpace(string(runes[:i])), strings.TrimSpace(string(runes[i:]))
+	// Prefer a comma: a long sentence cut there sounds like a breath rather than a
+	// glitch. Fall back to a space, then to the limit itself.
+	for _, want := range []func(rune) bool{
+		func(r rune) bool { return r == ',' || r == ';' || r == ':' },
+		unicode.IsSpace,
+	} {
+		for i := limit; i > limit/3; i-- {
+			if want(runes[i]) {
+				return strings.TrimSpace(string(runes[:i+1])), strings.TrimSpace(string(runes[i+1:]))
+			}
 		}
 	}
 	return strings.TrimSpace(string(runes[:limit])), strings.TrimSpace(string(runes[limit:]))

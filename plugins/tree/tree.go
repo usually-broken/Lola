@@ -108,7 +108,7 @@ func (p *Plugin) html(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	order := []string{"ui", "prompt", "chip", "tool", "keeper", "model", "core", "demo", "other"}
+	order := []string{"ui", "voice", "prompt", "chip", "tool", "keeper", "model", "core", "demo", "other"}
 	grouped := make(map[string][]entry)
 	for _, row := range rows {
 		kind := row.Kind
@@ -131,6 +131,7 @@ func (p *Plugin) html(w http.ResponseWriter, r *http.Request) {
 	heading := map[string]string{
 		"ui":     "Interface",
 		"prompt": "Prompt",
+		"voice":  "Voice",
 		"chip":   "Chips",
 		"tool":   "Tools",
 		"keeper": "Keepers",

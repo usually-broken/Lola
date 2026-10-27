@@ -38,7 +38,7 @@ func TestAnAbbreviationIsNotASentenceEnd(t *testing.T) {
 // A model that forgets punctuation still has to be spoken in pieces, cut between
 // words rather than through them.
 func TestARunOnIsCutAtAWord(t *testing.T) {
-	long := strings.Repeat("word ", 40) // 200 characters, no punctuation
+	long := strings.Repeat("word ", 90) // 450 characters, no punctuation
 	got := Split(strings.TrimSpace(long))
 
 	if len(got) < 2 {
