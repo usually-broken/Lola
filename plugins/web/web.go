@@ -43,7 +43,7 @@ const DefaultAddr = "127.0.0.1:8765"
 
 func init() {
 	plugin.Register("web", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, modes: d.Modes, contributions: d.Contributions, routes: d.Routes, ui: &ui{prompt: d.Prompt}}, nil
+		return &Plugin{addr: DefaultAddr, commands: d.Commands, tree: d.Plugins, panes: d.Panes, modes: d.Modes, contributions: d.Contributions, routes: d.Routes, ui: &ui{prompt: d.Prompt, tools: d.Tools}}, nil
 	})
 }
 
@@ -152,6 +152,10 @@ type ui struct {
 	// prompt is what the model is told, shown part by part at /api/prompt.
 	prompt *prompt.Registry
 
+	// tools are the functions the model may call, shown with the prompt so the
+	// whole request can be read in one place.
+	tools *tools.Registry
+
 	mu      sync.Mutex
 	clients map[chan event]struct{}
 
@@ -200,6 +204,7 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/", u.index)
 	mux.HandleFunc("/api/state", u.state)
 	mux.HandleFunc("/api/prompt", u.promptGet)
+	mux.HandleFunc("/api/prompt/full", u.promptFull)
 	mux.HandleFunc("/api/events", u.events)
 	mux.HandleFunc("/api/send", u.send)
 	mux.HandleFunc("/api/command", u.command)
@@ -1253,5 +1258,56 @@ func (u *ui) promptGet(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{
 		"parts": parts,
 		"count": len(parts),
+	})
+}
+
+// promptFull is the whole request as the model receives it: the system text, then
+// every tool it may call with the schema each one accepts.
+//
+// /api/prompt shows the words only, because that is all the seam assembles. This
+// exists because "the prompt" at the API layer is wider than that, and reading it in
+// one place is the difference between debugging a model and guessing at one.
+func (u *ui) promptFull(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "prompt: GET only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	system := ""
+	parts := []prompt.Part{}
+	if u.prompt != nil {
+		parts = u.prompt.Parts()
+		system = u.prompt.Text()
+	}
+
+	type toolView struct {
+		Name        string          `json:"name"`
+		Description string          `json:"description"`
+		Schema      json.RawMessage `json:"schema"`
+	}
+
+	calls := []toolView{}
+	if u.tools != nil {
+		for _, name := range u.tools.Names() {
+			tool, ok := u.tools.Get(name)
+			if !ok {
+				continue
+			}
+			calls = append(calls, toolView{
+				Name:        tool.Name(),
+				Description: tool.Description(),
+				Schema:      tool.Schema(),
+			})
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"system": system,
+		"parts":  parts,
+		"tools":  calls,
+		"counts": map[string]int{"parts": len(parts), "tools": len(calls)},
+		// The conversation is not included: it belongs to a run, not to the
+		// harness, and a page does not need the transcript it is already showing.
 	})
 }
