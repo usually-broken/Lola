@@ -1618,7 +1618,43 @@ async function renderSection(section, pane) {
     redrawRows();
     wireProviderAdd();
     drawProviders();
+    wirePersona(section);
   }
+}
+
+// A section may carry a box that needs talking to. The persona is the first: it is
+// text somebody writes, saved to a file, so the page loads it into the box and sends
+// it back. Guarded, because a harness without that section still has a settings panel.
+async function wirePersona(section) {
+  const box = section.querySelector('#personaText');
+  const save = section.querySelector('#personaSave');
+  if (!box || !save) return;
+
+  try {
+    const data = await (await fetch('/api/persona')).json();
+    box.value = data.text || '';
+    const where = section.querySelector('#personaWhere');
+    if (where && data.path) where.textContent = data.path.replace(/^.*\/Users\/[^/]+/, '~');
+  } catch {
+    const note = section.querySelector('#personaNote');
+    if (note) note.textContent = 'could not load the persona';
+  }
+
+  save.addEventListener('click', async () => {
+    const note = section.querySelector('#personaNote');
+    save.disabled = true;
+    try {
+      const res = await fetch('/api/persona', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: box.value }),
+      });
+      if (note) note.textContent = res.ok ? 'saved — next reply uses it' : 'could not save';
+    } catch {
+      if (note) note.textContent = 'could not save';
+    }
+    save.disabled = false;
+  });
 }
 
 // A switch inside a section asks the plugin that drew it to change the tree, then

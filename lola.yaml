@@ -30,6 +30,13 @@ plugins:
   # modechip puts the mode selector on the interface, and guardchip puts the
   # approval one there. They are plugins like any other: adding another control
   # is adding another plugin.
+  # promptcore contributes how the model is asked to behave, and promptdemo
+  # contributes one fact so the prompt seam can be seen working.
+  - promptpersona
+  - promptpretool
+  - promptaftertool
+  - promptmode
+  - promptdemo
   - modechip
   - guardchip
   # health serves a path of its own, so something outside the harness can ask

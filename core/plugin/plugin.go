@@ -18,6 +18,7 @@ import (
 
 	"github.com/usually-broken/lola/core"
 	"github.com/usually-broken/lola/core/commands"
+	"github.com/usually-broken/lola/core/prompt"
 	"github.com/usually-broken/lola/core/routes"
 	"github.com/usually-broken/lola/core/tools"
 	"github.com/usually-broken/lola/core/workspace"
@@ -79,6 +80,12 @@ type Deps struct {
 	// Adapters is the set of wire formats mounted, so a router can find the one
 	// an endpoint asked for instead of assuming a shape.
 	Adapters Adapters
+
+	// Prompt is what the model is told before anything else. Nil means nothing is
+	// assembling one, in which case the loop falls back to its own text rather
+	// than sending an empty prompt — a harness with no prompt is worse than one
+	// with a boring prompt.
+	Prompt *prompt.Registry
 }
 
 // Pane is a panel a plugin contributes to the interface: where it goes, what

@@ -18,6 +18,7 @@ import (
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/prompt"
 	"github.com/usually-broken/lola/core/session"
 	"github.com/usually-broken/lola/core/tools"
 )
@@ -27,7 +28,7 @@ const DefaultMaxSteps = 20
 
 func init() {
 	plugin.Register("agent_loop", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{tools: d.Tools, plugins: d.Plugins}, nil
+		return &Plugin{tools: d.Tools, plugins: d.Plugins, prompt: d.Prompt}, nil
 	})
 }
 
@@ -36,6 +37,10 @@ type Plugin struct {
 	tools    *tools.Registry
 	maxSteps int
 	conv     agent.Conversation
+
+	// prompt is what the model is told first, assembled by whoever is mounted.
+	// Nil means nobody is, and the text below is used instead.
+	prompt *prompt.Registry
 
 	// plugins is the tree, asked for a session store when one is needed. The
 	// loop does not build its own: whoever owns the sessions folder offers one.
@@ -200,11 +205,22 @@ func (p *Plugin) RunWatched(ctx context.Context, provider llm.Provider, model, t
 }
 
 func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task string, onStep func(llm.ToolCall)) (agent.Result, error) {
-	// Once per conversation, at the front: a resumed session must not collect
-	// copies of the instruction.
+	// At the front, once: a resumed session must not collect copies of the
+	// instruction. The text is asked for each run rather than remembered, so a
+	// plugin mounted mid-conversation is in the very next prompt — and one that
+	// is unmounted stops being in it.
+	instruction := systemPrompt
+	if p.prompt != nil {
+		if assembled := p.prompt.Text(); assembled != "" {
+			instruction = assembled
+		}
+	}
+
 	existing := p.conv.Messages()
-	if len(existing) == 0 || existing[0].Role != llm.RoleSystem {
-		p.conv.Append(llm.Message{Role: llm.RoleSystem, Content: systemPrompt})
+	if len(existing) > 0 && existing[0].Role == llm.RoleSystem {
+		existing[0].Content = instruction
+	} else {
+		p.conv.Append(llm.Message{Role: llm.RoleSystem, Content: instruction})
 	}
 
 	maxSteps := p.maxSteps
