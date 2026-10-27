@@ -36,7 +36,6 @@ plugins:
   - promptpretool
   - promptaftertool
   - promptmode
-  - promptdemo
   - modechip
   - guardchip
   # health serves a path of its own, so something outside the harness can ask

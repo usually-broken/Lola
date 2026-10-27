@@ -542,6 +542,7 @@ func (u *ui) model() string {
 // the places the frame provides. An empty list is normal: it means nothing has
 // offered one.
 func (u *ui) panesGet(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	if u.panes == nil {
 		_, _ = w.Write([]byte("[]"))
@@ -554,6 +555,7 @@ func (u *ui) panesGet(w http.ResponseWriter, r *http.Request) {
 // selectors, panels. Each kind is drawn by the page in its own way, and a place
 // the page does not know is simply not drawn.
 func (u *ui) contributionsGet(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	if u.contributions == nil {
 		_, _ = w.Write([]byte("[]"))
@@ -651,7 +653,10 @@ func (u *ui) contributionSet(w http.ResponseWriter, r *http.Request) {
 //
 // "composer" is the box itself: the place the page keeps for whoever draws the
 // field you type into.
-var places = []string{"above-composer", "composer-tools", "composer"}
+// The places this interface can fill. A contribution naming one that is not here is
+// dropped with a complaint in the log, which is how a ball that never appeared was
+// tracked down to the page refusing the place it asked for.
+var places = []string{"above-composer", "composer-tools", "composer", "voice-mode"}
 
 // knowsPlace says whether this interface has somewhere to put a contribution.
 func knowsPlace(place string) bool {

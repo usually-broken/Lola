@@ -1036,6 +1036,10 @@ button:disabled { opacity: 0.5; cursor: default; }
     </div>
 
     <footer>
+      <!-- Where a plugin may put voice mode. The ball itself belongs to the voice
+           plugin: markup, styles and behaviour all arrive with it. -->
+      <div data-place="voice-mode"></div>
+
       <div class="above">
         <label class="chip" for="wsPick" title="Where the agent may write">
           <span class="ic"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.6 4.4h4.1l1.2 1.7h7.5v6.5H1.6z"/></svg></span>
@@ -1084,6 +1088,7 @@ button:disabled { opacity: 0.5; cursor: default; }
     <div class="note-line" id="saveNote"></div>
   </div>
 </div>
+
 
 <script>
 // ---------------------------------------------------------------------
@@ -1256,6 +1261,31 @@ stream.onmessage = (e) => {
     case 'approval': askApproval(ev.id, ev.text); break;
   }
 };
+
+
+// --- errors, where they can be read ---------------------------------------
+//
+// Anything that goes wrong in this page is written to the voice log, because "it did
+// nothing" cannot be debugged by asking somebody to read a console they never opened.
+window.addEventListener('error', (e) => {
+  fetch('/api/voice/trace', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      pageError: String(e.message),
+      where: (e.filename || '').split('/').pop() + ':' + (e.lineno || 0),
+    }),
+  }).catch(() => {});
+});
+
+window.addEventListener('unhandledrejection', (e) => {
+  const reason = e.reason && e.reason.message ? e.reason.message : String(e.reason);
+  fetch('/api/voice/trace', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rejected: reason }),
+  }).catch(() => {});
+});
 
 // --- sessions and commands ------------------------------------------------
 
@@ -1614,6 +1644,16 @@ async function renderSection(section, pane) {
     }
   } else {
     section.innerHTML = pane.body || '';
+    // A section may name a script; markup alone is inert.
+    for (const old of section.querySelectorAll('script')) old.remove();
+    for (const src of (pane.body || '').match(/src="([^"]+)"/g) || []) {
+      const url = src.slice(5, -1);
+      if (document.querySelector('script[data-from="' + url + '"]')) continue;
+      const el = document.createElement('script');
+      el.src = url;
+      el.dataset.from = url;
+      document.body.appendChild(el);
+    }
     wireAdders();
     redrawRows();
     wireProviderAdd();
@@ -1640,7 +1680,9 @@ async function wirePersona(section) {
     if (note) note.textContent = 'could not load the persona';
   }
 
-  save.addEventListener('click', async () => {
+  save.style.display = 'none';          // the panel has one Save, and this is not it
+
+  document.addEventListener('lola:save', async () => {
     const note = section.querySelector('#personaNote');
     save.disabled = true;
     try {
@@ -1736,6 +1778,10 @@ async function saveSettings() {
       dangerous: guardDraft.dangerous,
     }),
   });
+
+  // Sections save their own things: the page says so, rather than knowing which
+  // endpoints exist. One button, everything on the sheet.
+  document.dispatchEvent(new CustomEvent('lola:save'));
 
   saveNote.textContent = res.ok ? 'Saved.' : await res.text();
   if (res.ok) loadState();
@@ -1963,6 +2009,8 @@ function fillPlaces(root, list, depth) {
       // because the label has no room to explain itself.
       if (c.note) el.title = c.note;
       host.appendChild(el);
+      // It is in the document now, so any script it named can find it.
+      if (c.kind === 'fragment') document.dispatchEvent(new CustomEvent('lola:fragment'));
       added = true;
     }
 
@@ -1982,6 +2030,17 @@ function drawContribution(c) {
     const span = document.createElement('span');
     span.dataset.contribution = c.name;
     span.innerHTML = c.value || '';
+    // A fragment cannot bring working script with it: markup inserted this way is
+    // inert. Scripts it names are loaded once, here, and only ever from this harness.
+    for (const old of span.querySelectorAll('script')) old.remove();
+    for (const src of (c.value || '').match(/src="([^"]+)"/g) || []) {
+      const url = src.slice(5, -1);
+      if (document.querySelector('script[data-from="' + url + '"]')) continue;
+      const el = document.createElement('script');
+      el.src = url;
+      el.dataset.from = url;
+      document.body.appendChild(el);
+    }
     return span;
   }
 
@@ -1991,6 +2050,12 @@ function drawContribution(c) {
     b.className = 'chip';
     b.dataset.contribution = c.name;
     b.textContent = c.value ? c.label + ' ' + c.value : c.label;
+    // Voice is not a setting that posts a change: it opens the orb, which is a
+    // place to talk rather than a value to store.
+    if (c.name === 'voice') {
+      b.addEventListener('click', () => toggleVoice());
+      return b;
+    }
     if (c.changeable) {
       b.addEventListener('click', () => changeContribution(c, b.dataset.value || ''));
     }

@@ -52,6 +52,11 @@ const (
 	// KindModel is where the thinking happens.
 	KindModel = "model"
 
+	// KindVoice is a piece of speaking or hearing: the mouth, the ear, or the mode
+	// that puts them together. Its own kind because none of them are tools the model
+	// can call — they are things the interface calls.
+	KindVoice = "voice"
+
 	// KindPrompt is something that contributes to what the model is told before
 	// anything else. A kind of its own because prompt contributions are read as
 	// one document, so they belong together rather than scattered by what else

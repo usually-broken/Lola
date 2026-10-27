@@ -26,6 +26,11 @@ import (
 	"github.com/usually-broken/lola/core/routes"
 )
 
+// asksBeforeRestart is how many sentences a worker may transcribe before being replaced.
+// Loading the recogniser again is a couple of seconds; leaving one running for hours is
+// how a machine ends up swapping.
+const asksBeforeRestart = 40
+
 // Path is the address this plugin answers.
 const Path = "/api/voice/listen"
 
@@ -70,6 +75,11 @@ type Plugin struct {
 	python string
 	script string
 
+	// asks counts transcriptions since the worker started. MLX fragments over time even
+	// with its cache released, so the worker is replaced every so often rather than left
+	// to grow until somebody notices their machine slowing down.
+	asks int
+
 	mu      sync.Mutex
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
@@ -88,7 +98,7 @@ func (p *Plugin) Name() string { return "listen" }
 
 func (p *Plugin) About() plugin.About {
 	return plugin.About{
-		Kind: plugin.KindTool,
+		Kind: plugin.KindVoice,
 		What: "Turns recorded audio into text, using a resident recogniser so a sentence does not pay for a model load.",
 	}
 }
@@ -258,6 +268,15 @@ func (p *Plugin) ask(path string) (reply, error) {
 
 	select {
 	case r := <-p.replies:
+		p.asks++
+		if p.asks >= asksBeforeRestart {
+			// Reload costs about two seconds; an unbounded worker costs the machine.
+			p.stop()
+			if err := p.start(); err != nil {
+				p.dead = err.Error()
+			}
+			p.asks = 0
+		}
 		return r, nil
 	case <-time.After(60 * time.Second):
 		return reply{}, fmt.Errorf("worker did not answer")

@@ -26,7 +26,6 @@ import (
 	_ "github.com/usually-broken/lola/plugins/modechip"
 	_ "github.com/usually-broken/lola/plugins/openai"
 	_ "github.com/usually-broken/lola/plugins/promptaftertool"
-	_ "github.com/usually-broken/lola/plugins/promptdemo"
 	_ "github.com/usually-broken/lola/plugins/promptmode"
 	_ "github.com/usually-broken/lola/plugins/promptpersona"
 	_ "github.com/usually-broken/lola/plugins/promptpretool"
