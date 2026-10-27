@@ -204,10 +204,16 @@ plugins:
   - tree              # the plugins screen, including its own switches
   - sessionlist       # the list of conversations
   - speak             # turns a sentence into audio
+  - listen            # turns recorded audio into text, with a resident worker
+  - voice             # voice mode: the control, the ball, and the prompt line
   - settingsscreen    # the settings panel's shell
   - settingsgeneral
   - settingspermissions
   - settingsproviders
+  - promptpersona     # who this is, read from ~/.lola/persona.md
+  - promptpretool     # say what you are about to do, then do it
+  - promptaftertool   # do not narrate what just happened
+  - promptmode        # which mode is in force, said plainly
   - keep              # keeps one conversation's context across restarts
   - tui               # a second frontend, for the same harness
   - web               # the page
@@ -234,27 +240,39 @@ A running harness can also be changed without touching the file: the page's
 plugins screen mounts and unmounts a plugin while it runs. That affects the run
 in front of you only — the config is still what starts next time.
 
-## Speaking
+## Voice
 
-`speak` is the first half of voice, and it is deliberately small: POST a sentence to
-`/api/voice/speak`, get audio back. It calls a speech endpoint — Ollama's
-`/v1/audio/speech` by default, with `phonon` and the `Everly` voice — and returns the
-WAV directly rather than handing out a URL, because a sentence is small and a second
-round trip costs more than sending it.
+Voice is three plugins and a page that has stopped knowing what a microphone is.
 
-The page splits a reply into sentences as it arrives and sends each one off, so the
-first sentence is being spoken while the second is still being written. Nothing in
-the harness knows what a sentence is: the stream is what has the words, so the stream
-decides where they end.
+`speak` is the mouth: POST a sentence to `/api/voice/speak` and get a WAV back. `listen`
+is the ear: POST audio to `/api/voice/listen` and get text. `voice` is the mode: the
+control, the ball, and the line the model is told while it is listening.
 
 ```bash
 curl -s -X POST http://127.0.0.1:8765/api/voice/speak \
   -H 'Content-Type: application/json' \
   -d '{"text":"This is what the harness sounds like."}' --output speech.wav
+
+curl -s -X POST http://127.0.0.1:8765/api/voice/listen \
+  -H 'Content-Type: audio/wav' --data-binary @speech.wav
 ```
 
-Model, voice and endpoint can be overridden with `LOLA_SPEAK_MODEL`,
-`LOLA_SPEAK_VOICE` and `LOLA_SPEAK_ENDPOINT`.
+The ear keeps a resident worker: loading a recogniser costs a couple of seconds, so one
+stays up and is replaced every forty sentences, because a process that runs for hours is
+a process that grows. Both paths are settings — `LOLA_LISTEN_PYTHON` and
+`LOLA_LISTEN_SCRIPT` — since not every machine can run a model.
+
+Speech endpoint, model, voice and the colours of the ball live in `~/.lola/voice.json`,
+edited in Settings → Voice and read fresh on every sentence.
+
+**The ball belongs to the plugin.** Its markup, its styles and the code that animates it
+arrive as a contribution, and the page runs what it is handed. That needed one new thing
+in the page: a fragment or section may name a script, and the page loads it once. Markup
+alone is inert, which is why a picture with behaviour was impossible before.
+
+While voice is on, the prompt gains a part: expect recognition errors, say plainly what
+you are about to do before anything destructive, answer in one to three sentences. Off,
+and the prompt is byte-identical to text mode.
 
 ## Modes
 
