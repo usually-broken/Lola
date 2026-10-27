@@ -55,6 +55,7 @@ plugins:
   # does not pay for a model load.
   - listen
   - speak
+  - voice
   # settingsscreen reads and changes what the harness is set to.
   - settingsscreen
   # settingsgeneral is the General section of the settings panel.
