@@ -86,3 +86,38 @@ func mustAdd(t *testing.T, r *Registry, part Part) {
 		t.Fatalf("Add(%q): %v", part.Name, err)
 	}
 }
+
+// A part that describes something which does not exist at mount time has to answer
+// when asked. The mode in force is the case that found this: asking during the build
+// looked up a tree that was still being assembled.
+func TestALivePartAnswersWhenRead(t *testing.T) {
+	r := New()
+	state := "first"
+
+	if err := r.Add(Part{Name: "live", Live: func() string { return state }}); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if got := r.Text(); got != "first" {
+		t.Errorf("assembled %q", got)
+	}
+
+	state = "second"
+	if got := r.Text(); got != "second" {
+		t.Errorf("a live part did not follow its source: %q", got)
+	}
+	if parts := r.Parts(); parts[0].Text != "second" {
+		t.Errorf("Parts did not fill in live text: %q", parts[0].Text)
+	}
+}
+
+func TestALivePartThatSaysNothingIsDropped(t *testing.T) {
+	r := New()
+	mustAdd(t, r, Part{Name: "always", Order: 1, Text: "kept"})
+	if err := r.Add(Part{Name: "quiet", Order: 2, Live: func() string { return "  " }}); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	if got := r.Text(); got != "kept" {
+		t.Errorf("assembled %q", got)
+	}
+}

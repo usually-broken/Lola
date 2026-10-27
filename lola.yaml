@@ -32,7 +32,9 @@ plugins:
   # is adding another plugin.
   # promptcore contributes how the model is asked to behave, and promptdemo
   # contributes one fact so the prompt seam can be seen working.
-  - promptcore
+  - promptidentity
+  - promptbehaviour
+  - promptmode
   - promptdemo
   - modechip
   - guardchip

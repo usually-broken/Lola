@@ -31,6 +31,12 @@ type Part struct {
 	// Text is what the model is told.
 	Text string `json:"text"`
 
+	// Live, when set, is asked for the text each time the prompt is assembled
+	// instead of Text being used. A part that describes something which does not
+	// exist yet — the mode in force, whether voice is on — has to be able to
+	// answer later rather than at the moment it is added.
+	Live func() string `json:"-"`
+
 	// About is one line for a screen, so a person can see why something is in
 	// their prompt rather than having to read the harness.
 	About string `json:"about,omitempty"`
@@ -57,7 +63,7 @@ func (r *Registry) Add(part Part) error {
 	if name == "" {
 		return fmt.Errorf("prompt: a part needs a name")
 	}
-	if strings.TrimSpace(part.Text) == "" {
+	if part.Live == nil && strings.TrimSpace(part.Text) == "" {
 		return fmt.Errorf("prompt: %q contributes nothing", name)
 	}
 
@@ -84,13 +90,23 @@ func (r *Registry) Remove(name string) bool {
 	return true
 }
 
-// Parts returns everything contributing, in the order it will be read.
+// resolved is the text a part contributes right now.
+func (p Part) resolved() string {
+	if p.Live != nil {
+		return strings.TrimSpace(p.Live())
+	}
+	return strings.TrimSpace(p.Text)
+}
+
+// Parts returns everything contributing, in the order it will be read, with any
+// live text filled in.
 func (r *Registry) Parts() []Part {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	out := make([]Part, 0, len(r.parts))
 	for _, part := range r.parts {
+		part.Text = part.resolved()
 		out = append(out, part)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -112,7 +128,12 @@ func (r *Registry) Text() string {
 
 	lines := make([]string, 0, len(parts))
 	for _, part := range parts {
-		lines = append(lines, strings.TrimSpace(part.Text))
+		if text := part.resolved(); text != "" {
+			lines = append(lines, text)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
 	}
 	return strings.Join(lines, "\n\n")
 }
