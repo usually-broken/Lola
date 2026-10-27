@@ -52,6 +52,9 @@ plugins:
   - sessionlist
   # speak says a sentence out loud, which is the test half of voice: the page
   # decides what a sentence is, and this turns it into audio.
+  # listen turns recorded audio into text, with a resident worker so a sentence
+  # does not pay for a model load.
+  - listen
   - speak
   # settingsscreen reads and changes what the harness is set to.
   - settingsscreen

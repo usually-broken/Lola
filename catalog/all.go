@@ -21,6 +21,7 @@ import (
 	_ "github.com/usually-broken/lola/plugins/guardchip"
 	_ "github.com/usually-broken/lola/plugins/health"
 	_ "github.com/usually-broken/lola/plugins/keepfile"
+	_ "github.com/usually-broken/lola/plugins/listen"
 	_ "github.com/usually-broken/lola/plugins/llmrouter"
 	_ "github.com/usually-broken/lola/plugins/modechip"
 	_ "github.com/usually-broken/lola/plugins/openai"
