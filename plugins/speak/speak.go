@@ -24,6 +24,11 @@ import (
 // Path is the address this plugin answers.
 const Path = "/api/voice/speak"
 
+// SentencesPath says where a reply would be spoken in pieces, without speaking it.
+// The splitting rule is a rule about language, so it is asked of the plugin rather
+// than re-implemented wherever a reply happens to be played.
+const SentencesPath = "/api/voice/sentences"
+
 // Defaults describe a stock Ollama on the same machine: the speech model is small
 // enough to run beside everything else, and the endpoint is the OpenAI-shaped one
 // every provider speaks now.
@@ -71,8 +76,13 @@ func (p *Plugin) Setup() (func() error, error) {
 	if err := p.routes.Handle(Path, http.HandlerFunc(p.speak)); err != nil {
 		return nil, err
 	}
+	if err := p.routes.Handle(SentencesPath, http.HandlerFunc(p.sentences)); err != nil {
+		p.routes.Remove(Path)
+		return nil, err
+	}
 	return func() error {
 		p.routes.Remove(Path)
+		p.routes.Remove(SentencesPath)
 		return nil
 	}, nil
 }
@@ -148,4 +158,28 @@ func (p *Plugin) speak(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("Cache-Control", "no-store")
 	io.Copy(w, resp.Body)
+}
+
+// sentences answers with the pieces a reply would be spoken in.
+func (p *Plugin) sentences(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "speak: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var ask struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
+		http.Error(w, "speak: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	parts := Split(ask.Text)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"sentences": parts,
+		"count":     len(parts),
+	})
 }
