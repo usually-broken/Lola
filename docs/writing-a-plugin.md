@@ -99,8 +99,14 @@ func (p *Plugin) About() plugin.About {
 ```
 
 Kinds are `KindUI`, `KindChip`, `KindTool`, `KindKeeper`, `KindModel`,
-`KindCore`, plus anything else you care to write, which is shown as its own
-group. `Vital: true` is advice that this one probably should stay — advice only,
+`KindPrompt`, `KindVoice`, `KindCore`, plus anything else you care to write, which
+is shown as its own group.
+
+The kind is not decoration: it decides where you appear in the plugins list, and
+it is how a person finds you. A prompt part is not a tool the model calls and not
+a chip you press, so it gets `KindPrompt`; a mouth, an ear or a mode gets
+`KindVoice` because that is the thing they belong to, not the shape of their
+interface. `Vital: true` is advice that this one probably should stay — advice only,
 because a harness that will not be rearranged is not one this project is about.
 
 Describing is optional. Undescribed plugins are grouped as "Not described".
@@ -108,6 +114,11 @@ Describing is optional. Undescribed plugins are grouped as "Not described".
 ## Offering something
 
 ### A tool the model can call
+
+Every tool call carries a reason, and the registry refuses one that does not. The
+reason is not for you — it is the sentence the approval card shows, and the thing
+that stops the model doing something unannounced. The schema asks for it on every
+tool whoever builds the list, so a plugin cannot opt out by forgetting.
 
 Register it in `Setup`, and return a teardown that removes it:
 
@@ -186,6 +197,11 @@ p.out.Add(plugin.Contribution{
 	Label: "Mode",
 })
 ```
+
+A contribution may also carry a `Script`. The page loads it once, when the
+fragment is first drawn, because markup inserted into a page is inert: a picture
+with behaviour needs code, and the code belongs to the plugin that drew it. That
+is how the voice ball animates without the page knowing what a microphone is.
 
 Places are named by the frontend. If the frontend has nowhere to put your
 contribution, it is dropped and reported — it will not be drawn in a random spot.
