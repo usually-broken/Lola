@@ -56,6 +56,18 @@ lola --frontend web
 Open http://127.0.0.1:8765 and you are looking at the whole thing. To build in
 the repo without installing anything, `make build` produces `./lola`.
 
+## Keeping up, and building it yourself
+
+```bash
+make check    # gofmt, vet, all tests, and a Windows build — what CI runs
+make install  # build and put the binary in ~/.lola/bin
+make update   # pull the latest, rebuild, replace the binary, leave your config alone
+```
+
+`make update` refuses if you have uncommitted changes, and it never touches
+`~/.lola/lola.yaml`: your config is the thing you have been shaping, and an upgrade
+that rewrote it would be the worst thing this could do.
+
 ## The page
 
 That page is the harness rather than a wrapper around it: the same agent, tools,

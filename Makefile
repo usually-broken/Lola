@@ -9,7 +9,7 @@ LOLA_HOME ?= $(HOME)/.lola
 # `make` on its own installs, since that is what people almost always want.
 .DEFAULT_GOAL := install
 
-.PHONY: build test fmt vet windows check install uninstall clean run
+.PHONY: build test fmt vet windows check install update uninstall clean run
 
 # Builds the binary into this directory only. It does NOT update the `lola`
 # command — use `make install` for that.
@@ -48,6 +48,19 @@ install: build
 	fi
 	@echo "installed $(LOLA_HOME)/bin/lola"
 	@echo "add $(LOLA_HOME)/bin to your PATH to run 'lola' from anywhere"
+
+# Update: take the latest code and replace the binary. Never the config.
+# Your lola.yaml is yours — it is the thing you have been editing for weeks, and an
+# upgrade that quietly rewrote it would be the worst behaviour a harness could have.
+update:
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "uncommitted changes here — commit or stash them first"; exit 1; \
+	fi
+	git pull --ff-only
+	$(MAKE) build
+	@mkdir -p $(LOLA_HOME)/bin
+	@cp lola $(LOLA_HOME)/bin/lola
+	@echo "updated $(LOLA_HOME)/bin/lola — your config at $(LOLA_HOME)/lola.yaml is untouched"
 
 uninstall:
 	@rm -f $(LOLA_HOME)/bin/lola
