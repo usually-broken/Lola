@@ -52,6 +52,10 @@ type Plugin struct {
 	// client gives a slow sentence room to finish. A tight timeout would cut it
 	// off mid-word, which sounds worse than waiting.
 	client *http.Client
+
+	// spoken is what is being said right now. Nothing reads it yet; it is here so
+	// that interrupting has something to interrupt from.
+	spoken spokenState
 }
 
 // Name identifies this plugin.
@@ -81,9 +85,15 @@ func (p *Plugin) Setup() (func() error, error) {
 		p.routes.Remove(Path)
 		return nil, err
 	}
+	if err := p.routes.Handle(SpokenPath, http.HandlerFunc(p.HandleSpoken)); err != nil {
+		p.routes.Remove(Path)
+		p.routes.Remove(SentencesPath)
+		return nil, err
+	}
 	return func() error {
 		p.routes.Remove(Path)
 		p.routes.Remove(SentencesPath)
+		p.routes.Remove(SpokenPath)
 		return nil
 	}, nil
 }
