@@ -76,6 +76,12 @@ const voice = {
 // answers to the microphone alone.
 let speakingLevel = 0;
 
+// Barge-in. The speaker leaks into the microphone, so the bar is deliberately far above
+// ordinary speech and it has to stay there: a cough is not an interruption, a sentence is.
+const BARGE_LEVEL = 0.42;
+const BARGE_HOLD = 0.35;
+let bargeFor = 0;
+
 // Colours come from the voice settings; these are what an untouched harness gets.
 voice.colours = { core: '#6ba6e8', cloud: '#ffffff', rim: 'rgba(255,255,255,0.55)' };
 voice.palette = null;
@@ -149,6 +155,164 @@ function mix(a, b, amount) {
 function placeOrb() {}
 
 
+
+// Speaking belongs to the plugin. The page hands over text and forgets it; the plugin
+// splits it into sentences, plays them one at a time, and knows what it is saying, which
+// is the only way a cut can land in the right place.
+
+const sayQueue = [];
+let sayBuffer = '';
+let saying = false;
+let sayGen = 0;
+let sayCurrent = '';
+
+function trace(line) {
+  fetch('/api/voice/trace', { method: 'POST', body: String(line) }).catch(() => {});
+}
+
+function sayMark(sentence, index) {
+  sayCurrent = sentence;
+  window.lolaSpeaking = true;
+  fetch('/api/voice/spoken', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speaking: true, sentence: sentence, index: index })
+  }).catch(() => {});
+}
+
+function sayClearMark() {
+  window.lolaSpeaking = false;
+  fetch('/api/voice/spoken', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speaking: false })
+  }).catch(() => {});
+}
+
+// One finished sentence, found the way the harness finds them: a full stop, exclamation or
+// question mark followed by a space. A dot inside a number is not one.
+function sayCut(text) {
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c !== '.' && c !== '!' && c !== '?') continue;
+    const next = text[i + 1];
+    if (next && next !== ' ' && next !== '\n') continue;
+    if (c === '.' && i > 0 && /[0-9]/.test(text[i - 1])) continue;
+    return i + 1;
+  }
+  return -1;
+}
+
+function playThroughGraph(buffer) {
+  return new Promise((resolve) => {
+    const src = voice.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(voice.ctx.destination);
+    voice.stopPlayback = () => {
+      try { src.stop(); } catch (e) {}
+      resolve();
+    };
+    src.onended = () => { resolve(); };
+    src.start();
+  });
+}
+
+async function sayNext() {
+  const gen = sayGen;
+  const next = sayQueue.shift();
+  if (!next) { saying = false; sayClearMark(); return; }
+  saying = true;
+  sayMark(next, sayQueue.length + 1);
+
+  try {
+    const res = await fetch('/api/voice/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: next })
+    });
+    if (!res.ok) throw new Error('speak said ' + res.status);
+    const buffer = await voice.ctx.decodeAudioData(await res.arrayBuffer());
+    if (gen !== sayGen) return;
+    await playThroughGraph(buffer);
+  } catch (err) {
+    trace('say: ' + (err && err.message ? err.message : err));
+  }
+  if (gen !== sayGen) return;
+  sayNext();
+}
+
+let splitting = false;
+
+// Where a sentence ends is decided by the harness, not here: /api/voice/sentences is the
+// same rule that builds the spoken marks, so what is played and what is recorded cannot
+// drift apart. The local test only decides when asking is worth the round trip.
+async function splitByHarness() {
+  if (splitting || !sayBuffer.trim()) return;
+  if (!/[.!?]\s/.test(sayBuffer) && sayBuffer.length < 120) return;
+  splitting = true;
+  const text = sayBuffer;
+  try {
+    const res = await fetch('/api/voice/sentences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text })
+    });
+    if (!res.ok) throw new Error('sentences said ' + res.status);
+    const body = await res.json();
+    const pieces = (body.sentences || []).filter(p => p && p.trim());
+    if (!pieces.length) return;
+    const last = pieces[pieces.length - 1];
+    const finished = /[.!?]\s*$/.test(last);
+    const ready = finished ? pieces : pieces.slice(0, -1);
+    if (ready.length) {
+      for (const r of ready) sayQueue.push(r.trim());
+      // Only drop what was actually taken, so a partial answer keeps its beginning.
+      const taken = ready.join(' ');
+      const at = sayBuffer.indexOf(taken);
+      sayBuffer = at === 0 ? sayBuffer.slice(taken.length).trimStart() : sayBuffer;
+      if (finished && at === 0) sayBuffer = '';
+    }
+    if (!saying) sayNext();
+  } catch (err) {
+    trace('split: ' + (err && err.message ? err.message : err));
+  } finally {
+    splitting = false;
+  }
+}
+
+window.lolaSay = function (chunk) {
+  if (!voice.ctx) return false;
+  sayBuffer += chunk;
+  splitByHarness();
+  if (!saying && sayQueue.length) sayNext();
+  return true;
+};
+
+window.lolaSayEnd = function () {
+  const rest = sayBuffer.trim();
+  sayBuffer = '';
+  if (rest) sayQueue.push(rest);
+  if (!saying) sayNext();
+};
+
+// The cut. Called the moment your words are sent: the sentence being said stops, and
+// everything queued behind it is never spoken. The answer to what you said becomes the
+// only thing left to play, because it arrives as a new message with a new generation.
+window.lolaCutIn = function () {
+  sayQueue.length = 0;
+  sayBuffer = '';
+  sayGen += 1;
+  const sentence = sayCurrent;
+  if (voice.stopPlayback) voice.stopPlayback();
+  saying = false;
+  sayClearMark();
+  fetch('/api/voice/interrupt', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sentence: sentence, at: new Date().toISOString() })
+  }).catch(() => {});
+  return true;
+};
 
 async function toggleVoice() {
   voice.on ? await stopVoice() : await startVoice();
@@ -374,6 +538,15 @@ function tickOrb() {
     }
     if (speakingLevel > level) level = speakingLevel;
     voice.level += (level - voice.level) * 0.25;
+
+    // If the harness is talking and the microphone stays loud, someone is talking over
+    // it. The mark says which sentence, so the interruption knows what it cut into.
+    if (window.lolaSpeaking && window.lolaInterrupt && voice.level > BARGE_LEVEL) {
+      bargeFor += dt;
+      if (bargeFor > BARGE_HOLD) { bargeFor = 0; window.lolaInterrupt(); }
+    } else {
+      bargeFor = 0;
+    }
 
     voice.age += dt;
     const loud = voice.age > VOICE_GRACE && voice.level > 0.03;

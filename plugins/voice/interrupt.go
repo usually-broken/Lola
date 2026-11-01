@@ -43,6 +43,14 @@ func (p *Plugin) HandleInterrupt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.mu.Lock()
+		// Kept, not spent. A cut is part of what the conversation knows: the next turn needs
+		// it, and so does the one after, because an answer that stops mid-thought is
+		// otherwise unexplainable. Three is enough to explain a conversation without
+		// filling the prompt with old stops.
+		p.cuts = append(p.cuts, strings.TrimSpace(in.Sentence))
+		if len(p.cuts) > 3 {
+			p.cuts = p.cuts[len(p.cuts)-3:]
+		}
 		p.cut = in
 		p.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
@@ -50,6 +58,21 @@ func (p *Plugin) HandleInterrupt(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
 	}
+}
+
+// cutHistory is every recent cut, said as one line, so a later turn knows an answer was
+// stopped and where.
+func cutHistory(cuts []string) string {
+	if len(cuts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\nEarlier in this conversation you were cut off while speaking. ")
+	for _, c := range cuts {
+		b.WriteString("You had got as far as: \"" + c + "\". ")
+	}
+	b.WriteString("Do not continue those answers, and do not apologise for the interruptions. ")
+	return b.String()
 }
 
 // takeCut returns the pending note and clears it, so it is said once.

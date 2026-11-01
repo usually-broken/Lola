@@ -8,6 +8,7 @@ package voice
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -55,7 +56,7 @@ const Icon = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke
 
 func init() {
 	plugin.Register("voice", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{out: d.Contributions, registry: d.Prompt, routes: d.Routes, panes: d.Panes}, nil
+		return &Plugin{out: d.Contributions, registry: d.Prompt, routes: d.Routes, panes: d.Panes, sessions: d.Sessions}, nil
 	})
 }
 
@@ -64,9 +65,14 @@ type Plugin struct {
 	out      plugin.Contributions
 	registry *prompt.Registry
 
+	// sessions is where the record keeps what happened to a reply afterwards — being
+	// spoken and then cut off is part of the conversation, not a detail of this turn.
+	sessions plugin.Sessions
+
 	// cut is the sentence an interruption landed in, waiting to be explained to the
 	// model on its next turn. Single use: see takeCut.
 	cut    cut
+	cuts   []string // recent interruptions, kept so history explains a stopped answer
 	routes *routes.Registry
 	panes  plugin.Panes
 
@@ -174,12 +180,42 @@ func (p *Plugin) text() string {
 	on := p.on
 	p.mu.Unlock()
 
+	// History is not conditional on the microphone being open. An answer that stopped
+	// mid-thought stays stopped, and the next turn needs to know that whether or not
+	// voice mode happens to be on when it is written.
+	p.mu.Lock()
+	recent := append([]string(nil), p.cuts...)
+	p.mu.Unlock()
+
 	if !on {
-		return ""
+		return cutHistory(recent)
 	}
 	// The cut is taken outside the lock, because taking it locks: holding one lock and
 	// asking for the same one is how a prompt assembly deadlocks the whole harness.
-	return instruction + cutNote(p.takeCut())
+	c := p.takeCut()
+	note := cutNote(c)
+	if note != "" {
+		// The note is spent as it is read, so the only record of it ever having been said
+		// is this line. Without it, "did it land?" is unanswerable after the fact.
+		traceLine("cut: explained, ending at \"" + c.Sentence + "\"")
+	}
+	return instruction + cutHistory(recent) + note
+}
+
+// traceLine appends one line to the trace file. Best effort: a trace that cannot be
+// written must never break the thing it is tracing.
+func traceLine(line string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(home, ".lola", "voice-trace.log"),
+		os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format("15:04:05.000"), line)
 }
 
 // Enabled reports whether voice mode is on.
