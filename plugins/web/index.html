@@ -2436,6 +2436,8 @@ function enqueueSpeech(text) {
 // What is being said, reported as it is said. Nothing reads it yet; it is the mark
 // that interrupting will need, and it costs one small request per sentence.
 let spokenIndex = 0;
+let currentSpoken = '';     // the sentence being said, so an interruption can name it
+let playingAudio = null;
 
 function markSpoken(sentence) {
   spokenIndex += 1;
@@ -2455,10 +2457,35 @@ function markSpeechDone() {
   }).catch(() => {});
 }
 
+// Someone started talking while the harness was talking: finish nothing, stop, and say
+// where it got to. The page is the only thing that can stop audio it owns, so this is
+// the seam a frontend has to offer.
+window.lolaInterrupt = function () {
+  if (!speaking) return false;
+  if (playingAudio) {
+    try { playingAudio.pause(); URL.revokeObjectURL(playingAudio.src); } catch (e) {}
+    playingAudio = null;
+  }
+  speechQueue.length = 0;
+  speaking = false;
+  window.lolaSpeaking = false;
+  const sentence = currentSpoken;
+  const index = spokenIndex;
+  markSpeechDone();
+  fetch('/api/voice/interrupt', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sentence: sentence, index: index, at: new Date().toISOString() })
+  }).catch(() => {});
+  return true;
+};
+
 function playNextSpeech() {
   const next = speechQueue.shift();
-  if (!next) { speaking = false; markSpeechDone(); return; }
+  if (!next) { speaking = false; window.lolaSpeaking = false; markSpeechDone(); return; }
   speaking = true;
+  window.lolaSpeaking = true;
+  currentSpoken = next;
   markSpoken(next);
   fetch('/api/voice/speak', {
     method: 'POST',
@@ -2468,7 +2495,8 @@ function playNextSpeech() {
     .then(r => r.ok ? r.blob() : Promise.reject(new Error('speak said ' + r.status)))
     .then(blob => {
       const audio = new Audio(URL.createObjectURL(blob));
-      audio.onended = () => { URL.revokeObjectURL(audio.src); playNextSpeech(); };
+      playingAudio = audio;
+      audio.onended = () => { URL.revokeObjectURL(audio.src); playingAudio = null; playNextSpeech(); };
       audio.onerror = () => playNextSpeech();
       audio.play().catch(() => playNextSpeech());   // autoplay blocked: skip ahead
     })

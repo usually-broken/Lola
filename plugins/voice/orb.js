@@ -76,6 +76,12 @@ const voice = {
 // answers to the microphone alone.
 let speakingLevel = 0;
 
+// Barge-in. The speaker leaks into the microphone, so the bar is deliberately far above
+// ordinary speech and it has to stay there: a cough is not an interruption, a sentence is.
+const BARGE_LEVEL = 0.42;
+const BARGE_HOLD = 0.35;
+let bargeFor = 0;
+
 // Colours come from the voice settings; these are what an untouched harness gets.
 voice.colours = { core: '#6ba6e8', cloud: '#ffffff', rim: 'rgba(255,255,255,0.55)' };
 voice.palette = null;
@@ -374,6 +380,15 @@ function tickOrb() {
     }
     if (speakingLevel > level) level = speakingLevel;
     voice.level += (level - voice.level) * 0.25;
+
+    // If the harness is talking and the microphone stays loud, someone is talking over
+    // it. The mark says which sentence, so the interruption knows what it cut into.
+    if (window.lolaSpeaking && window.lolaInterrupt && voice.level > BARGE_LEVEL) {
+      bargeFor += dt;
+      if (bargeFor > BARGE_HOLD) { bargeFor = 0; window.lolaInterrupt(); }
+    } else {
+      bargeFor = 0;
+    }
 
     voice.age += dt;
     const loud = voice.age > VOICE_GRACE && voice.level > 0.03;
