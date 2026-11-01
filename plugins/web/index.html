@@ -2433,10 +2433,33 @@ function enqueueSpeech(text) {
   if (!speaking) playNextSpeech();
 }
 
+// What is being said, reported as it is said. Nothing reads it yet; it is the mark
+// that interrupting will need, and it costs one small request per sentence.
+let spokenIndex = 0;
+
+function markSpoken(sentence) {
+  spokenIndex += 1;
+  fetch('/api/voice/spoken', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speaking: true, sentence: sentence, index: spokenIndex })
+  }).catch(() => {});
+}
+
+function markSpeechDone() {
+  spokenIndex = 0;
+  fetch('/api/voice/spoken', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speaking: false })
+  }).catch(() => {});
+}
+
 function playNextSpeech() {
   const next = speechQueue.shift();
-  if (!next) { speaking = false; return; }
+  if (!next) { speaking = false; markSpeechDone(); return; }
   speaking = true;
+  markSpoken(next);
   fetch('/api/voice/speak', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
