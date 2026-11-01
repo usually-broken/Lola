@@ -156,6 +156,130 @@ function placeOrb() {}
 
 
 
+// Speaking belongs to the plugin. The page hands over text and forgets it; the plugin
+// splits it into sentences, plays them one at a time, and knows what it is saying, which
+// is the only way a cut can land in the right place.
+
+const sayQueue = [];
+let sayBuffer = '';
+let saying = false;
+let sayGen = 0;
+let sayCurrent = '';
+
+function trace(line) {
+  fetch('/api/voice/trace', { method: 'POST', body: String(line) }).catch(() => {});
+}
+
+function sayMark(sentence, index) {
+  sayCurrent = sentence;
+  window.lolaSpeaking = true;
+  fetch('/api/voice/spoken', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speaking: true, sentence: sentence, index: index })
+  }).catch(() => {});
+}
+
+function sayClearMark() {
+  window.lolaSpeaking = false;
+  fetch('/api/voice/spoken', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speaking: false })
+  }).catch(() => {});
+}
+
+// One finished sentence, found the way the harness finds them: a full stop, exclamation or
+// question mark followed by a space. A dot inside a number is not one.
+function sayCut(text) {
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c !== '.' && c !== '!' && c !== '?') continue;
+    const next = text[i + 1];
+    if (next && next !== ' ' && next !== '\n') continue;
+    if (c === '.' && i > 0 && /[0-9]/.test(text[i - 1])) continue;
+    return i + 1;
+  }
+  return -1;
+}
+
+function playThroughGraph(buffer) {
+  return new Promise((resolve) => {
+    const src = voice.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(voice.ctx.destination);
+    voice.stopPlayback = () => {
+      try { src.stop(); } catch (e) {}
+      resolve();
+    };
+    src.onended = () => { resolve(); };
+    src.start();
+  });
+}
+
+async function sayNext() {
+  const gen = sayGen;
+  const next = sayQueue.shift();
+  if (!next) { saying = false; sayClearMark(); return; }
+  saying = true;
+  sayMark(next, sayQueue.length + 1);
+
+  try {
+    const res = await fetch('/api/voice/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: next })
+    });
+    if (!res.ok) throw new Error('speak said ' + res.status);
+    const buffer = await voice.ctx.decodeAudioData(await res.arrayBuffer());
+    if (gen !== sayGen) return;
+    await playThroughGraph(buffer);
+  } catch (err) {
+    trace('say: ' + (err && err.message ? err.message : err));
+  }
+  if (gen !== sayGen) return;
+  sayNext();
+}
+
+window.lolaSay = function (chunk) {
+  if (!voice.ctx) return false;
+  sayBuffer += chunk;
+  let cut;
+  while ((cut = sayCut(sayBuffer)) > 0) {
+    const sentence = sayBuffer.slice(0, cut).trim();
+    sayBuffer = sayBuffer.slice(cut);
+    if (sentence) sayQueue.push(sentence);
+  }
+  if (!saying) sayNext();
+  return true;
+};
+
+window.lolaSayEnd = function () {
+  const rest = sayBuffer.trim();
+  sayBuffer = '';
+  if (rest) sayQueue.push(rest);
+  if (!saying) sayNext();
+};
+
+// The cut. Called the moment your words are sent: the sentence being said stops, and
+// everything queued behind it is never spoken. The answer to what you said becomes the
+// only thing left to play, because it arrives as a new message with a new generation.
+window.lolaCutIn = function () {
+  sayQueue.length = 0;
+  sayBuffer = '';
+  sayGen += 1;
+  const sentence = sayCurrent;
+  if (voice.stopPlayback) voice.stopPlayback();
+  saying = false;
+  sayClearMark();
+  fetch('/api/voice/interrupt', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sentence: sentence, at: new Date().toISOString() })
+  }).catch(() => {});
+  return true;
+};
+
 async function toggleVoice() {
   voice.on ? await stopVoice() : await startVoice();
 }

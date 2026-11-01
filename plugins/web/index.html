@@ -2308,6 +2308,9 @@ document.addEventListener('submit', async (e) => {
   const field = box.querySelector('textarea');
   const text = (field?.value || '').trim();
   if (!text) return;
+
+  // Anything still being spoken belongs to a reply this message is replacing.
+  if (typeof window.lolaCutIn === 'function') window.lolaCutIn();
   if (busy) {
     // Silently swallowing it looks like a broken button. Say what is happening.
     add('msg err', 'Still working on the last one — answer the approval, or wait for it to finish.');
@@ -2391,6 +2394,11 @@ let speaking = false;
 const SPEECH_CUT = 120;
 
 function collectForSpeech(text) {
+  // If voice mode is on it owns speaking: it splits, queues, plays, and knows where it was
+  // cut off. The page hands over the words and nothing else.
+  if (typeof window.lolaSay === 'function' && window.lolaSpeakingOwned !== false) {
+    if (window.lolaSay(text)) return;
+  }
   speechBuffer += text;
   let cut;
   while ((cut = sentenceEnd(speechBuffer)) > 0) {
@@ -2423,6 +2431,7 @@ function sentenceEnd(s) {
 
 // Whatever has been written but not yet said is said when the reply ends.
 function flushSpeech() {
+  if (typeof window.lolaSayEnd === 'function' && window.lolaSay('')) { window.lolaSayEnd(); return; }
   const rest = speechBuffer.trim();
   speechBuffer = '';
   if (rest) enqueueSpeech(rest);

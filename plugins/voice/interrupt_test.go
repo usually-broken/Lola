@@ -22,9 +22,14 @@ func TestCutIsExplainedOnce(t *testing.T) {
 		t.Fatal("the note does not say what to do instead")
 	}
 
+	// The record persists — an answer that stops mid-thought has to stay explainable —
+	// but the urgent instruction is said once, to the turn that follows the cut.
 	second := p.text()
-	if strings.Contains(second, "The thing is,") {
-		t.Fatal("the note was repeated on the next turn")
+	if !strings.Contains(second, "The thing is,") {
+		t.Fatal("history forgot the interruption on the next turn")
+	}
+	if strings.Contains(second, "Do not continue it") {
+		t.Fatal("the urgent note was repeated after the turn it belonged to")
 	}
 }
 
@@ -34,8 +39,12 @@ func TestCutIsSilentWhenVoiceIsOff(t *testing.T) {
 	p.HandleInterrupt(httptest.NewRecorder(),
 		httptest.NewRequest("POST", InterruptPath, strings.NewReader(`{"sentence":"half a thought"}`)))
 
-	if got := p.text(); got != "" {
-		t.Fatalf("voice off still contributed %q", got)
+	got := p.text()
+	if strings.Contains(got, "Voice mode") {
+		t.Fatalf("voice off still contributed its instruction: %q", got)
+	}
+	if !strings.Contains(got, "half a thought") {
+		t.Fatal("an interruption was forgotten because the microphone was closed")
 	}
 }
 
