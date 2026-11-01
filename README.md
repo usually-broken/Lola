@@ -286,6 +286,22 @@ While voice is on, the prompt gains a part: expect recognition errors, say plain
 you are about to do before anything destructive, answer in one to three sentences. Off,
 and the prompt is byte-identical to text mode.
 
+### Talking over it
+
+Speaking belongs to the plugin: it splits the reply into sentences, queues them, plays
+them one at a time and marks which one is playing. Where a sentence ends is asked of the
+harness (`/api/voice/sentences`), so what is played and what is recorded cannot disagree.
+
+When a message is sent, whatever is being spoken stops, the queue is emptied, and the
+sentence it landed in is posted to `/api/voice/interrupt`. Sentences still being generated
+are discarded by generation number, so nothing arrives late and gets said anyway. The
+answer to what was said becomes the only thing left to play.
+
+The interruption is then remembered: the last three live in the prompt, and stay there
+whether or not the microphone is open when the next turn is written. An answer that stops
+mid-thought stays explainable, which is the whole point of marking where it stopped. It
+lives in the plugin's memory, so restarting the harness forgets it.
+
 ## Modes
 
 A mode is what the harness *is*, rather than what it may do. It is defined like
@@ -487,6 +503,10 @@ workspace and the guard, a plugins screen that mounts and unmounts while the
 harness runs, a mode chip, provider switching, and approvals in the transcript. A
 plugin can contribute a panel to it. The terminal frontend does the same job in a
 terminal.
+
+Voice is four plugins — the mouth, the ear, the mode and the settings section — with
+speech in, speech out, and interrupting. All of it local: an Ollama speech endpoint and a
+Parakeet worker that stays resident rather than loading a model per sentence.
 
 Pushing a version tag builds binaries for macOS, Linux and Windows and attaches
 them to a release.
