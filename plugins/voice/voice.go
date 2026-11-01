@@ -63,8 +63,12 @@ func init() {
 type Plugin struct {
 	out      plugin.Contributions
 	registry *prompt.Registry
-	routes   *routes.Registry
-	panes    plugin.Panes
+
+	// cut is the sentence an interruption landed in, waiting to be explained to the
+	// model on its next turn. Single use: see takeCut.
+	cut    cut
+	routes *routes.Registry
+	panes  plugin.Panes
 
 	mu sync.Mutex
 	on bool
@@ -120,6 +124,7 @@ func (p *Plugin) Setup() (func() error, error) {
 			handler http.HandlerFunc
 		}{
 			{Path, p.serve},
+			{InterruptPath, p.HandleInterrupt},
 			{TracePath, p.trace},
 			{ScriptPath, p.script},
 			{SettingsPathRoute, p.settingsHandler},
@@ -166,12 +171,15 @@ func (p *Plugin) Setup() (func() error, error) {
 // text is the prompt part, and nothing at all when voice is off.
 func (p *Plugin) text() string {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	on := p.on
+	p.mu.Unlock()
 
-	if !p.on {
+	if !on {
 		return ""
 	}
-	return instruction
+	// The cut is taken outside the lock, because taking it locks: holding one lock and
+	// asking for the same one is how a prompt assembly deadlocks the whole harness.
+	return instruction + cutNote(p.takeCut())
 }
 
 // Enabled reports whether voice mode is on.
