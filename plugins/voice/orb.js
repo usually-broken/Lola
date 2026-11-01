@@ -241,16 +241,50 @@ async function sayNext() {
   sayNext();
 }
 
+let splitting = false;
+
+// Where a sentence ends is decided by the harness, not here: /api/voice/sentences is the
+// same rule that builds the spoken marks, so what is played and what is recorded cannot
+// drift apart. The local test only decides when asking is worth the round trip.
+async function splitByHarness() {
+  if (splitting || !sayBuffer.trim()) return;
+  if (!/[.!?]\s/.test(sayBuffer) && sayBuffer.length < 120) return;
+  splitting = true;
+  const text = sayBuffer;
+  try {
+    const res = await fetch('/api/voice/sentences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text })
+    });
+    if (!res.ok) throw new Error('sentences said ' + res.status);
+    const body = await res.json();
+    const pieces = (body.sentences || []).filter(p => p && p.trim());
+    if (!pieces.length) return;
+    const last = pieces[pieces.length - 1];
+    const finished = /[.!?]\s*$/.test(last);
+    const ready = finished ? pieces : pieces.slice(0, -1);
+    if (ready.length) {
+      for (const r of ready) sayQueue.push(r.trim());
+      // Only drop what was actually taken, so a partial answer keeps its beginning.
+      const taken = ready.join(' ');
+      const at = sayBuffer.indexOf(taken);
+      sayBuffer = at === 0 ? sayBuffer.slice(taken.length).trimStart() : sayBuffer;
+      if (finished && at === 0) sayBuffer = '';
+    }
+    if (!saying) sayNext();
+  } catch (err) {
+    trace('split: ' + (err && err.message ? err.message : err));
+  } finally {
+    splitting = false;
+  }
+}
+
 window.lolaSay = function (chunk) {
   if (!voice.ctx) return false;
   sayBuffer += chunk;
-  let cut;
-  while ((cut = sayCut(sayBuffer)) > 0) {
-    const sentence = sayBuffer.slice(0, cut).trim();
-    sayBuffer = sayBuffer.slice(cut);
-    if (sentence) sayQueue.push(sentence);
-  }
-  if (!saying) sayNext();
+  splitByHarness();
+  if (!saying && sayQueue.length) sayNext();
   return true;
 };
 
