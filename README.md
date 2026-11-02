@@ -11,8 +11,8 @@ Every part of Lola is swappable. The tools, the model, the interface, the loop t
 it — they're pieces, and you decide which pieces exist. Not which features are switched on
 in someone else's product: which parts the program is even made of.
 
-So Lola can be a coding agent, a research assistant, a chat window with a memory, or
-something nobody has thought of yet. Same program. Yours.
+So Lola can be a coding agent, a research assistant, a chat window, or something nobody has
+thought of yet. Same program. Yours.
 
 Most harnesses are the same for everyone. Yours isn't.
 
@@ -51,10 +51,6 @@ Everything Lola can do appears in one screen, with a switch beside it. Turn thin
 until what's left is exactly what you want. Turn more on when you need them.
 
 That's not a settings menu. That's the product.
-
-It speaks too: local speech out, local speech in, your words appearing as you say them. Talk
-over it and it stops — properly, mid-thought, without finishing the sentence or repeating
-it. Nothing leaves your network unless you point it somewhere that leaves.
 
 ## Source
 
