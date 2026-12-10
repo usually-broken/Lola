@@ -53,6 +53,11 @@ type Timing struct {
 	// reported none — a model's own count is the only honest one.
 	Tokens int `json:"tokens,omitempty"`
 
+	// PromptTokens is how many tokens the provider counted in the conversation
+	// it was sent, or zero when it reported none. This is the number a context
+	// meter needs: what the whole history cost, not just the answer.
+	PromptTokens int `json:"promptTokens,omitempty"`
+
 	// Chunks is how many pieces the reply arrived in. A reply that came in one
 	// piece was never seen decoding, so its rate cannot be measured.
 	Chunks int `json:"chunks,omitempty"`
@@ -104,6 +109,11 @@ type Response struct {
 
 	// Tokens is how many the provider says the answer cost, when it says.
 	Tokens int
+
+	// PromptTokens is how many tokens the provider says the whole conversation
+	// was, before the answer. Zero means it did not say, and callers must treat
+	// that as "unknown" rather than as zero tokens.
+	PromptTokens int
 }
 
 // Provider is the seam. A provider answers a Request with a Response. Every
