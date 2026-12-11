@@ -170,7 +170,9 @@ func TestListSkipsUnreadableFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO messages (session_id, position, role, body) VALUES ('good', 9, 'user', '{not json')`); err != nil {
+	// Against the real session id, not its title: with foreign keys on, a
+	// message row for a session that does not exist is a constraint failure.
+	if _, err := db.Exec(`INSERT INTO messages (session_id, position, role, body) VALUES (?, 9, 'user', '{not json')`, good.ID); err != nil {
 		t.Fatal(err)
 	}
 

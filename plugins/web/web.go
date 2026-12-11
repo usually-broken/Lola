@@ -488,6 +488,10 @@ func (u *ui) do(ctx context.Context, task string, onStep func(tool, args string)
 }
 
 // run drives one task for the page and reports it on the stream.
+// runTimeout bounds one run, so a provider that stops answering costs a message
+// and not the whole session.
+const runTimeout = 5 * time.Minute
+
 func (u *ui) run(task string) {
 	defer func() {
 		u.mu.Lock()
@@ -496,7 +500,13 @@ func (u *ui) run(task string) {
 		u.broadcast(event{Kind: "busy", Busy: false})
 	}()
 
-	answer, err := u.do(context.Background(), task, nil)
+	// A run that never returns holds busy forever, and a busy harness refuses
+	// every message after it. A deadline is what makes a hung provider a failed
+	// run rather than a dead page.
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+
+	answer, err := u.do(ctx, task, nil)
 	if err != nil {
 		u.broadcast(event{Kind: "error", Text: err.Error()})
 		return
@@ -515,6 +525,11 @@ type historyMessage struct {
 	// Timing is what the reply cost in time, when it was measured. It travels
 	// with the message so a page can show it without asking anything else.
 	Timing *llm.Timing `json:"timing,omitempty"`
+
+	// Compaction is set when this message is the note standing in for the
+	// conversation above it, so the page can draw a line saying what happened
+	// and how much it replaced. Empty on every other message.
+	Compaction string `json:"compaction,omitempty"`
 }
 
 // history returns the conversation so far, so the page can redraw it after a
@@ -522,9 +537,18 @@ type historyMessage struct {
 func (u *ui) history(w http.ResponseWriter, r *http.Request) {
 	msgs := u.rt.Agent.History()
 
+	hidden, _ := u.rt.Agent.Compaction()
+
 	out := make([]historyMessage, 0, len(msgs))
-	for _, m := range msgs {
+	for i, m := range msgs {
 		row := historyMessage{Role: string(m.Role), Text: m.Content, Timing: m.Timing}
+		// The first message after the summarised stretch is where the line goes:
+		// everything above it has been replaced by a summary, and the person
+		// should be able to see that rather than wonder why the conversation
+		// starts mid-way.
+		if hidden > 0 && i == hidden {
+			row.Compaction = fmt.Sprintf("%d earlier messages compacted", hidden)
+		}
 		if len(m.ToolCalls) > 0 {
 			row.Tool = m.ToolCalls[0].Name
 		}

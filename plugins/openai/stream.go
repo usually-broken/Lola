@@ -60,10 +60,11 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request, onText func(stri
 	}
 
 	var (
-		content strings.Builder
-		calls   = map[int]*streamCall{}
-		order   []int
-		tokens  int
+		content      strings.Builder
+		calls        = map[int]*streamCall{}
+		order        []int
+		tokens       int
+		promptTokens int
 	)
 
 	scanner := bufio.NewScanner(httpResp.Body)
@@ -93,8 +94,13 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request, onText func(stri
 		}
 		// The usage arrives on a chunk with no choices at all, which is why it is
 		// read before the choices are checked.
-		if chunk.Usage != nil && chunk.Usage.CompletionTokens > 0 {
-			tokens = chunk.Usage.CompletionTokens
+		if chunk.Usage != nil {
+			if chunk.Usage.CompletionTokens > 0 {
+				tokens = chunk.Usage.CompletionTokens
+			}
+			if chunk.Usage.PromptTokens > 0 {
+				promptTokens = chunk.Usage.PromptTokens
+			}
 		}
 		if len(chunk.Choices) == 0 {
 			continue
@@ -135,7 +141,7 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request, onText func(stri
 		return llm.Response{}, fmt.Errorf("openai: read stream: %w", err)
 	}
 
-	out := llm.Response{Content: content.String(), Tokens: tokens}
+	out := llm.Response{Content: content.String(), Tokens: tokens, PromptTokens: promptTokens}
 	for _, i := range order {
 		call := calls[i]
 		args := call.args.String()
@@ -160,6 +166,7 @@ type streamChunk struct {
 	} `json:"choices"`
 	Usage *struct {
 		CompletionTokens int `json:"completion_tokens"`
+		PromptTokens     int `json:"prompt_tokens"`
 	} `json:"usage,omitempty"`
 	Error *struct {
 		Message string `json:"message"`
