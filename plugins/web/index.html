@@ -365,6 +365,16 @@ body {
 }
 
 /* A tool call, as a soft chip rather than a line of monospace. */
+/* The compaction divider: a quiet rule with a label, so the gap in the
+   conversation is explained rather than mysterious. */
+.compact-line {
+  text-align: center;
+  font-size: .8em;
+  letter-spacing: .04em;
+  opacity: .5;
+  margin: 14px 0;
+}
+
 .step {
   font-size: 12.5px;
   color: var(--muted);
@@ -1409,6 +1419,15 @@ async function loadHistory() {
     }
     const measured = [];
     for (const m of msgs) {
+      // Where a summary stands in for everything above it, say so plainly. A
+      // conversation that just starts part-way through is confusing; the line
+      // is the difference between "this is short" and "this was compacted".
+      if (m.compaction) {
+        const line = document.createElement('div');
+        line.className = 'compact-line';
+        line.textContent = '— ' + m.compaction + ' —';
+        lines.appendChild(line);
+      }
       if (m.role === 'user') {
         add('msg you', m.text);
       } else if (m.role === 'assistant') {

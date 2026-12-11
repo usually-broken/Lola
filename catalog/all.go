@@ -14,6 +14,7 @@ package catalog
 import (
 	// The catalog. Keep sorted.
 	_ "github.com/usually-broken/lola/plugins/agentloop"
+	_ "github.com/usually-broken/lola/plugins/compact"
 	_ "github.com/usually-broken/lola/plugins/composer"
 	_ "github.com/usually-broken/lola/plugins/creator"
 	_ "github.com/usually-broken/lola/plugins/deletefile"

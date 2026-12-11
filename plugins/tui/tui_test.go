@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
@@ -405,8 +406,10 @@ type fakeAgent struct {
 func (f *fakeAgent) Run(context.Context, llm.Provider, string, string) (agent.Result, error) {
 	return agent.Result{}, nil
 }
-func (f *fakeAgent) History() []llm.Message { return f.history }
-func (f *fakeAgent) Reset()                 { f.reset = true; f.history = nil }
+func (f *fakeAgent) History() []llm.Message       { return f.history }
+func (f *fakeAgent) Reset()                       { f.reset = true; f.history = nil }
+func (f *fakeAgent) SessionID() string            { return f.resumedID }
+func (f *fakeAgent) Compaction() (int, time.Time) { return 0, time.Time{} }
 func (f *fakeAgent) Resume(id string) error {
 	f.resumedID = id
 	return nil

@@ -26,9 +26,11 @@ func (a *plainAgent) Run(_ context.Context, _ llm.Provider, _, task string) (age
 	a.task = task
 	return agent.Result{Content: "answered: " + task, Steps: 1}, nil
 }
-func (a *plainAgent) History() []llm.Message { return nil }
-func (a *plainAgent) Reset()                 {}
-func (a *plainAgent) Resume(string) error    { return nil }
+func (a *plainAgent) History() []llm.Message       { return nil }
+func (a *plainAgent) Reset()                       {}
+func (a *plainAgent) SessionID() string            { return "" }
+func (a *plainAgent) Compaction() (int, time.Time) { return 0, time.Time{} }
+func (a *plainAgent) Resume(string) error          { return nil }
 
 // watchedAgent reports a tool call as it happens, the way the real loop does.
 type watchedAgent struct {

@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -256,6 +258,8 @@ func main() {
 
 	// The tree comes from the config file, not from this program. Adding a
 	// plugin is a line in lola.yaml.
+	ensureConfig(*configPath)
+
 	cfg, err := config.LoadResolved(*configPath)
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)
@@ -591,6 +595,38 @@ func frontendFromTree(plugins plugin.Plugins, name string) (frontend.Frontend, e
 		return nil, fmt.Errorf("the mounted %s is not a frontend", name)
 	}
 	return f.Frontend(), nil
+}
+
+//go:embed lola.yaml
+var defaultConfig []byte
+
+// ensureConfig writes a starting config when there isn't one. Installs that do not run
+// `make install` — from a package manager, or a downloaded binary — otherwise arrive with
+// a program and nothing for it to mount.
+//
+// It never writes over an existing file: an upgrade that replaced a config somebody had
+// been editing would be the worst thing this could do.
+func ensureConfig(path string) {
+	// Write where loading would look. The default path is relative to the current
+	// directory, with a fallback to the home directory, so writing to the argument alone
+	// puts the file somewhere nothing will ever read it from.
+	if path == config.DefaultPath {
+		path = home.ConfigPath()
+	}
+	if _, err := os.Stat(path); err == nil {
+		return
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			log.Printf("no config at %s and could not create its directory: %v", path, err)
+			return
+		}
+	}
+	if err := os.WriteFile(path, defaultConfig, 0o644); err != nil {
+		log.Printf("no config at %s and could not write one: %v", path, err)
+		return
+	}
+	log.Printf("wrote a starting config to %s", path)
 }
 
 // buildRuntime assembles what a frontend needs from the mounted tree.

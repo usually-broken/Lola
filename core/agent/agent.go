@@ -9,6 +9,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/usually-broken/lola/core/llm"
 )
@@ -46,6 +47,17 @@ type Agent interface {
 	// Reset starts a new conversation, discarding the history.
 	Reset()
 
+	// SessionID is which conversation is open, or empty for one that is not
+	// being kept. Plugins that remember something about a conversation use it
+	// as the key, so switching sessions does not show them someone else's.
+	SessionID() string
+
+	// Compaction reports how many messages a summary is hiding and when it was
+	// made, or 0 and zero time when nothing is summarised. History stays whole
+	// for the interface; this is how a plugin asks whether the model is seeing
+	// a shortened conversation.
+	Compaction() (hidden int, made time.Time)
+
 	// Resume loads a saved session by id, replacing the current conversation.
 	// A loop with no session store returns an error.
 	Resume(id string) error
@@ -76,6 +88,48 @@ type Watcher interface {
 // is" has one definition rather than one per loop.
 type Conversation struct {
 	messages []llm.Message
+
+	// cut is where the summarised stretch ends. Everything before it is kept on
+	// disk and off the wire: the model sees one summary note instead, and undo
+	// is deleting the note rather than splicing messages back into a list whose
+	// indices have moved. Nothing is ever lost, so undoing twice cannot scramble
+	// the order.
+	cut int
+	// note is the summary message standing in for everything before cut.
+	note *llm.Message
+}
+
+// Summarised reports how many messages the summary is standing in for, and the
+// note itself.
+func (c *Conversation) Summarised() (int, *llm.Message) { return c.cut, c.note }
+
+// View is what the model is sent: the summary note, then everything after the
+// summarised stretch. The full history stays in Messages, for the interface and
+// for the record.
+func (c *Conversation) View() []llm.Message {
+	if c.note == nil || c.cut <= 0 {
+		return c.messages
+	}
+	out := make([]llm.Message, 0, len(c.messages)-c.cut+1)
+	out = append(out, *c.note)
+	out = append(out, c.messages[c.cut:]...)
+	return out
+}
+
+// Summarise hides everything before at behind a single note. The messages
+// themselves are untouched, which is what makes undo safe.
+func (c *Conversation) Summarise(at int, note llm.Message) {
+	if at <= 0 || at > len(c.messages) {
+		return
+	}
+	c.cut = at
+	c.note = &note
+}
+
+// Unsummarise removes the note, showing the whole history again.
+func (c *Conversation) Unsummarise() {
+	c.cut = 0
+	c.note = nil
 }
 
 // Messages returns the conversation's messages in order.
@@ -87,5 +141,33 @@ func (c *Conversation) Append(msgs ...llm.Message) { c.messages = append(c.messa
 // Reset clears the conversation.
 func (c *Conversation) Reset() { c.messages = nil }
 
+// Replace puts one message where a run of them used to be, which is how a
+// summary stands in for the conversation it was made from. Kept separate from
+// Reset because the point is that everything outside the run survives.
+func (c *Conversation) Replace(from, to int, msgs ...llm.Message) {
+	if from < 0 || to > len(c.messages) || from >= to {
+		return
+	}
+	out := make([]llm.Message, 0, len(c.messages)-(to-from)+len(msgs))
+	out = append(out, c.messages[:from]...)
+	out = append(out, msgs...)
+	out = append(out, c.messages[to:]...)
+	c.messages = out
+}
+
 // Len returns how many messages the conversation holds.
 func (c *Conversation) Len() int { return len(c.messages) }
+
+// Replacer is an agent whose conversation can be rewritten in place, which is
+// what a summary needs in order to stand in for the messages it was made from.
+// An agent that keeps no history has nothing to offer here, and says so by not
+// implementing this.
+type Replacer interface {
+	// Summarise hides everything before at from the model behind one note. The
+	// messages are kept, not replaced: nothing is lost, so undo cannot put them
+	// back in the wrong order.
+	Summarise(at int, note llm.Message) error
+
+	// Unsummarise shows the whole history again, which is what undo now is.
+	Unsummarise() error
+}

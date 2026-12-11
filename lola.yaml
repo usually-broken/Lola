@@ -19,6 +19,14 @@ plugins:
   # store rather than building their own.
   - sessions
   - agent_loop
+  # compact puts the summary chip above the composer and can rewrite part of
+  # the conversation into a summary, with undo.
+  - compact
+  # speeds shows how fast the model is answering; memory lets the conversation
+  # outlive a restart; localear is the speech input.
+  - speeds
+  - memory
+  - localear
   - read_file
   - write_file
   - delete_file
