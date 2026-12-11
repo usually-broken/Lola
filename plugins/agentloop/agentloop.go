@@ -105,8 +105,43 @@ func (p *Plugin) toolDefs() []llm.ToolDef {
 	return defs
 }
 
-// History returns the conversation so far.
+// History returns the conversation so far, whole. The interface shows this;
+// the model is sent View(), which may hide a summarised stretch.
 func (p *Plugin) History() []llm.Message { return p.conv.Messages() }
+
+// Compaction reports what a summary is currently standing in for.
+func (p *Plugin) Compaction() (int, time.Time) {
+	cut, note := p.conv.Summarised()
+	if note == nil || cut <= 0 {
+		return 0, time.Time{}
+	}
+	// The note opens with "[conversation summarised <date>]", written when it was
+	// applied; the plugin stores the real time separately, so zero is fine here.
+	return cut, time.Time{}
+}
+
+// Replace swaps a run of messages for a single one, which is how a summary
+// stands in for the conversation it was made from.
+//
+// It is the only way the conversation is ever rewritten, and it exists so that
+// rewriting is something the loop agrees to rather than something another
+// plugin does to it.
+// Summarise hides everything before at from the model behind one note. The
+// messages are kept on disk, so undo is deleting the note — not splicing a run
+// of messages back into a list whose positions have moved since.
+func (p *Plugin) Summarise(at int, note llm.Message) error {
+	if at <= 0 || at > len(p.conv.Messages()) {
+		return fmt.Errorf("agent: cannot summarise up to %d of %d messages", at, len(p.conv.Messages()))
+	}
+	p.conv.Summarise(at, note)
+	return nil
+}
+
+// Unsummarise shows the whole history again.
+func (p *Plugin) Unsummarise() error {
+	p.conv.Unsummarise()
+	return nil
+}
 
 // Reset starts a new conversation. The previous session stays on disk.
 func (p *Plugin) Reset() {
@@ -235,8 +270,11 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 
 	for step := 1; step <= maxSteps; step++ {
 		req := llm.Request{
-			Model:    model,
-			Messages: p.conv.Messages(),
+			Model: model,
+			// View, not Messages: everything before a summary is hidden from the
+			// model but kept on disk, so undoing one is a delete rather than a
+			// splice into a list whose positions have moved.
+			Messages: p.conv.View(),
 			Tools:    defs,
 		}
 
@@ -291,11 +329,12 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 		}
 		if !firstSeen.IsZero() {
 			timing := &llm.Timing{
-				FirstWordMS: firstSeen.Sub(sent).Milliseconds(),
-				Tokens:      resp.Tokens,
-				Chunks:      chunks,
-				Model:       model,
-				At:          time.Now(),
+				FirstWordMS:  firstSeen.Sub(sent).Milliseconds(),
+				Tokens:       resp.Tokens,
+				PromptTokens: resp.PromptTokens,
+				Chunks:       chunks,
+				Model:        model,
+				At:           time.Now(),
 			}
 			// Only a token count the provider gave can make a rate; characters
 			// divided by four is a guess, and a guess has no place in a number

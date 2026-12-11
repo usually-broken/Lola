@@ -19,6 +19,9 @@ plugins:
   # store rather than building their own.
   - sessions
   - agent_loop
+  # compact puts the summary chip above the composer and can replace part of the
+  # conversation with a summary, with undo.
+  - compact
   - read_file
   - write_file
   - delete_file
