@@ -506,6 +506,21 @@ func (s *Store) Delete(id string) error {
 	return nil
 }
 
+// Rename sets a session's title. Empty titles are refused: a session with no
+// name is harder to find than one with the wrong name.
+func (s *Store) Rename(id, title string) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return fmt.Errorf("session: a title cannot be empty")
+	}
+	sess, err := s.Load(id)
+	if err != nil {
+		return err
+	}
+	sess.Title = title
+	return s.Save(sess)
+}
+
 // SetPinned marks a session pinned or not, and saves it.
 func (s *Store) SetPinned(id string, pinned bool) error {
 	sess, err := s.Load(id)
