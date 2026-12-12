@@ -128,6 +128,14 @@ func (s *sessionsOf) Delete(id string) error {
 	return s.store.Delete(id)
 }
 
+// Rename sets a session's title through the same store.
+func (s *sessionsOf) Rename(id, title string) error {
+	if s.store == nil {
+		return fmt.Errorf("no conversation store")
+	}
+	return s.store.Rename(id, title)
+}
+
 // settingsOf is the settings service, seen through the seam on Deps. Like the
 // conversation store it is created after the tree is up, because a keeper can
 // be what makes settings outlive a run, so this reads through a pointer that is

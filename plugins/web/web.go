@@ -34,7 +34,7 @@ import (
 	"github.com/usually-broken/lola/core/tools"
 )
 
-//go:embed index.html assets
+//go:embed index.html assets favicon.png
 var assets embed.FS
 
 // DefaultAddr is where the interface listens when nothing else is set. It is
@@ -204,6 +204,18 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	u.registerCommands()
 
 	mux := http.NewServeMux()
+	// The tab icon, so a browser with several harness windows open can tell
+	// them apart.
+	mux.HandleFunc("/favicon.png", func(w http.ResponseWriter, r *http.Request) {
+		body, err := assets.ReadFile("favicon.png")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Write(body)
+	})
 	mux.HandleFunc("/assets/", u.vendored)
 	mux.HandleFunc("/", u.index)
 	mux.HandleFunc("/api/state", u.state)
@@ -530,6 +542,11 @@ type historyMessage struct {
 	// conversation above it, so the page can draw a line saying what happened
 	// and how much it replaced. Empty on every other message.
 	Compaction string `json:"compaction,omitempty"`
+
+	// PromptTokens is what the provider counted in the conversation when this
+	// message was produced, so the page can show how full the window is
+	// without asking anything else. Zero when the provider did not say.
+	PromptTokens int `json:"promptTokens,omitempty"`
 }
 
 // history returns the conversation so far, so the page can redraw it after a
@@ -542,6 +559,9 @@ func (u *ui) history(w http.ResponseWriter, r *http.Request) {
 	out := make([]historyMessage, 0, len(msgs))
 	for i, m := range msgs {
 		row := historyMessage{Role: string(m.Role), Text: m.Content, Timing: m.Timing}
+		if m.Timing != nil {
+			row.PromptTokens = m.Timing.PromptTokens
+		}
 		// The first message after the summarised stretch is where the line goes:
 		// everything above it has been replaced by a summary, and the person
 		// should be able to see that rather than wonder why the conversation
