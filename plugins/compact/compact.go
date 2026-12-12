@@ -317,10 +317,21 @@ func (p *Plugin) state() (string, bool) {
 	depth := len(p.held())
 	p.mu.Unlock()
 
+	// Counted from the store as well as memory: after a restart the stack is
+	// empty until something asks for it, and reading the chip used to be the
+	// thing that decided whether the chip existed at all.
+	if depth == 0 {
+		depth = len(p.all())
+	}
+
 	if depth > 0 {
-		// More than one summary in place: the chip offers another, because
-		// compacting twice is a normal thing to want. Undo lives in the panel,
-		// where it can say which entry you are undoing.
+		// A summary is already in place, so the chip offers another — compacting
+		// twice is a normal thing to want, and it still says how much it would
+		// take the next time.
+		span := p.span()
+		if span != "" && span != "nothing old enough" {
+			return "Compact again · " + strconv.Itoa(depth) + " done · " + span, true
+		}
 		return "Compact again · " + strconv.Itoa(depth) + " done", true
 	}
 
@@ -346,10 +357,13 @@ func (p *Plugin) state() (string, bool) {
 		return "", false
 	}
 
+	// Say what pressing it would do, not just how big the conversation is. The
+	// number of messages is what a person is actually deciding about.
+	span := p.span()
 	if guessed {
-		return "Summarise · about " + rough(tokens), true
+		return "Summarise · about " + rough(tokens) + " · " + span, true
 	}
-	return "Summarise · " + rough(tokens), true
+	return "Summarise · " + rough(tokens) + " · " + span, true
 }
 
 // counted returns the last known token count for this conversation and, if the
@@ -387,6 +401,24 @@ func (p *Plugin) counted(messages []llm.Message) int {
 		go p.measure(text, key)
 	}
 	return known
+}
+
+// span describes how many messages a press would summarise, so the chip says
+// what it is about to do rather than only how long the conversation is.
+func (p *Plugin) span() string {
+	loop, ok := plugin.Find[agent.Agent](p.plugins)
+	if !ok {
+		return ""
+	}
+	messages := loop.History()
+	p.mu.Lock()
+	keep := p.keep
+	p.mu.Unlock()
+	end := len(messages) - keep
+	if end <= 1 {
+		return "nothing old enough"
+	}
+	return fmt.Sprintf("%d messages", end-1)
 }
 
 // reported returns the token count the provider gave for the most recent reply,
