@@ -17,6 +17,10 @@ type Sessions interface {
 
 	// Delete removes one by id.
 	Delete(id string) error
+
+	// Rename sets a session's title, so a list can be curated by the person
+	// using it rather than named after whatever was said first.
+	Rename(id, title string) error
 }
 
 // SessionInfo is one conversation as a list shows it: enough to draw a row,

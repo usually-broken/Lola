@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lola</title>
+<link rel="icon" type="image/png" href="/favicon.png">
 <style>
 /* ------------------------------------------------------------------
    THE THEME
@@ -154,6 +155,12 @@ body {
   color: var(--ink);
 }
 
+/* An arrow while the sidebar is open, the mark once it is folded away. */
+#collapseBtn .mark { display: none; width: 26px; height: 26px; }
+.shell.collapsed #collapseBtn .arrow { display: none; }
+.shell.collapsed #collapseBtn .mark { display: block; }
+.shell.collapsed #collapseBtn { padding: 4px; }
+
 .new .icon, .side-foot .icon { display: none; }
 
 .shell.collapsed #side {
@@ -234,14 +241,64 @@ body {
 /* The list scrolls on its own, so everything above and below it stays put. */
 #sessions { flex: 1; min-height: 0; overflow-y: auto; }
 
-/* A session row: the button that opens it, and its delete beside it. */
-.session { display: flex; align-items: center; gap: 2px; }
+/* A session row: the button that opens it, and its delete beside it. The row
+   is given its own height because the button inside it no longer gets the
+   full-width rule the rest of the list uses, and without one the whole list
+   collapses to nothing. */
+.session {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 34px;
+}
 
-#sessions .session-open { flex: 1; min-width: 0; width: auto; }
+#sessions .session-open {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 
 /* The × must not inherit the full-width rule the session buttons get, or it
    claims the whole row and crushes the title beside it. */
+#sessions .session-edit,
 #sessions .session-del {
+  /* Never full width: these sit beside the title, and the row is what is wide,
+     not the buttons in it. */
+  width: auto;
+  flex: 0 0 auto;
+}
+
+#sessions .session-edit {
+  /* Always visible, quietly: a control you can only find by luck is a control
+     most people never find. It darkens on hover instead of appearing. */
+  opacity: .35;
+  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.session:hover .session-edit { opacity: 1; }
+.session-edit:hover { color: var(--ink); }
+
+.session-rename {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 4px 6px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.session-del {
   width: auto;
   flex: 0 0 auto;
   padding: 6px 8px;
@@ -367,12 +424,49 @@ body {
 /* A tool call, as a soft chip rather than a line of monospace. */
 /* The compaction divider: a quiet rule with a label, so the gap in the
    conversation is explained rather than mysterious. */
+.context-size {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto 2px;
+  text-align: right;
+  font-size: .74em;
+  letter-spacing: .03em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .compact-line {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   font-size: .8em;
   letter-spacing: .04em;
-  opacity: .5;
+  color: var(--muted);
   margin: 14px 0;
+}
+
+.compact-line::before,
+.compact-line::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.compact-undo {
+  font: inherit;
+  padding: 1px 8px;
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.compact-undo:hover {
+  color: var(--ink);
+  background: var(--card);
 }
 
 .step {
@@ -1025,7 +1119,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   <aside id="side">
     <div class="side-top">
       <div class="brand">LOLA</div>
-      <button id="collapseBtn" type="button" title="Fold the sidebar away">‹</button>
+      <button id="collapseBtn" type="button" title="Fold the sidebar away"><span class="arrow">‹</span><img class="mark" src="/favicon.png" alt=""></button>
     </div>
     <button id="newBtn" type="button" class="new"><span class="icon">+</span><span class="label">New session</span></button>
     <h2>Sessions</h2>
@@ -1309,15 +1403,66 @@ async function loadSessions() {
       del.className = 'session-del';
       del.title = 'Delete this session';
       del.textContent = '×';
-      del.addEventListener('click', () => {
+      // Deleting a conversation cannot be undone, so it asks once. A one-click
+      // permanent delete next to a rename button is a trap.
+      del.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const name = s.title || s.id;
+        if (!window.confirm('Delete "' + name + '"? This cannot be undone.')) return;
         fetch('/api/command', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ line: '/delete ' + s.id }),
+        }).then(() => loadSessions());
+      });
+
+      // Rename: the pencil only shows on the row you are pointing at, so the
+      // list stays quiet until you want to change something.
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'session-edit';
+      edit.title = 'Rename this session';
+      edit.textContent = '✎';
+      edit.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const name = document.createElement('input');
+        name.className = 'session-rename';
+        name.value = s.title || s.id;
+        // One shot. Enter, Escape and leaving the field all call this, and
+        // without the guard the second call runs on an input that has already
+        // been swapped out, which throws and leaves the row half-renamed.
+        let done = false;
+        const finish = async (save) => {
+          if (done) return;
+          done = true;
+          if (save) {
+            const wanted = name.value.trim();
+            if (wanted && wanted !== s.title) {
+              const res = await fetch('/api/sessions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: s.id, title: wanted }),
+              });
+              if (!res.ok) {
+                name.title = await res.text();
+                return;
+              }
+            }
+          }
+          loadSessions();
+        };
+        name.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') finish(true);
+          if (e.key === 'Escape') finish(false);
         });
+        name.addEventListener('blur', () => finish(true));
+        row.replaceChild(name, b);
+        name.focus();
+        name.select();
       });
 
       row.appendChild(b);
+      row.appendChild(edit);
       row.appendChild(del);
       sessionsBox.appendChild(row);
     }
@@ -1396,6 +1541,32 @@ function addTimingAverage(measured) {
   lines.appendChild(row);
 }
 
+// The conversation's size, said plainly in the corner. The chip is what you
+// press; this is how you know whether you are anywhere near needing to.
+function drawContext(tokens) {
+  let el = document.getElementById('contextSize');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'contextSize';
+    el.className = 'context-size';
+    // Above the composer, where the chip also lives: the size of the window
+    // belongs next to the box you are filling it with.
+    const above = document.querySelector('.above') || document.querySelector('#composer');
+    if (!above) return;
+    above.parentNode.insertBefore(el, above);
+  }
+  if (!tokens) {
+    el.textContent = '';
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.textContent = tokens >= 1000
+    ? (tokens / 1000).toFixed(1).replace(/\.0$/, '') + 'k in context'
+    : tokens + ' in context';
+  el.title = 'What the provider counted in the conversation it was sent';
+}
+
 function addTiming(timing) {
   if (!window.lolaSpeeds) return;
   const row = document.createElement('div');
@@ -1418,14 +1589,37 @@ async function loadHistory() {
       return;
     }
     const measured = [];
+    let context = 0;
     for (const m of msgs) {
+      if (m.promptTokens) context = m.promptTokens;
       // Where a summary stands in for everything above it, say so plainly. A
       // conversation that just starts part-way through is confusing; the line
       // is the difference between "this is short" and "this was compacted".
       if (m.compaction) {
         const line = document.createElement('div');
         line.className = 'compact-line';
-        line.textContent = '— ' + m.compaction + ' —';
+        const text = document.createElement('span');
+        text.textContent = m.compaction;
+        // Undo where the thing happened, not three screens away in settings.
+        const undo = document.createElement('button');
+        undo.type = 'button';
+        undo.className = 'compact-undo';
+        undo.textContent = 'undo';
+        undo.title = 'Bring the summarised messages back';
+        undo.addEventListener('click', async () => {
+          const res = await fetch('/api/compact/undo', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ index: 0 }),
+          });
+          if (res.ok) {
+            loadHistory();
+          } else {
+            undo.textContent = 'failed';
+            undo.title = await res.text();
+          }
+        });
+        line.append(text, undo);
         lines.appendChild(line);
       }
       if (m.role === 'user') {
@@ -1447,6 +1641,8 @@ async function loadHistory() {
     }
 
     addTimingAverage(measured);
+    // After the loop, when the last count has been seen.
+    drawContext(context);
 
     // Said after the transcript exists: anything decorating it has to run now, not
     // before the page has drawn it, or the decoration is wiped by the draw.
@@ -1879,7 +2075,9 @@ const collapseBtn = document.getElementById('collapseBtn');
 
 function setCollapsed(on) {
   frame.classList.toggle('collapsed', on);
-  collapseBtn.textContent = on ? '›' : '‹';
+  // Folded, the button is the mark itself: the arrow disappears and the shark
+  // is what you press to bring the sidebar back. Unfolded it is an arrow again,
+  // because folded is the only state where a picture reads as a control.
   collapseBtn.title = on ? 'Show the sidebar' : 'Fold the sidebar away';
 }
 
@@ -2423,6 +2621,26 @@ document.addEventListener('submit', async (e) => {
 // Enter sends, Shift+Enter makes a new line.
 document.addEventListener('keydown', (e) => {
   const field = e.target.closest && e.target.closest('[data-composer] textarea');
+
+  // Three shortcuts, all things a person reaches for constantly: back to the
+  // box you type in, the sidebar out of the way, and out of the settings sheet
+  // without going to find the close button.
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    const box = document.querySelector('[data-composer] textarea');
+    if (box) box.focus();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+    e.preventDefault();
+    setCollapsed(!frame.classList.contains('collapsed'));
+    return;
+  }
+  if (e.key === 'Escape' && !sheet.hidden) {
+    sheet.hidden = true;
+    return;
+  }
+
   if (!field) return;
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();

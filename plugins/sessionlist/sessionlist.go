@@ -69,8 +69,14 @@ type row struct {
 }
 
 func (p *Plugin) list(w http.ResponseWriter, r *http.Request) {
+	// POST renames: the list is where a person is already looking when they
+	// decide a session is called the wrong thing.
+	if r.Method == http.MethodPost {
+		p.rename(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
-		http.Error(w, "sessions: GET only", http.StatusMethodNotAllowed)
+		http.Error(w, "sessions: GET or POST", http.StatusMethodNotAllowed)
 		return
 	}
 	if p.sessions == nil {
@@ -97,6 +103,27 @@ func (p *Plugin) list(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(rows)
+}
+
+// rename sets a session's title from {id, title}.
+func (p *Plugin) rename(w http.ResponseWriter, r *http.Request) {
+	if p.sessions == nil {
+		http.Error(w, "sessions: nothing here keeps conversations", http.StatusServiceUnavailable)
+		return
+	}
+	var in struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "sessions: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := p.sessions.Rename(in.ID, in.Title); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	p.list(w, &http.Request{Method: http.MethodGet})
 }
 
 // Assert at compile time that this plugin satisfies the seam every plugin does.
