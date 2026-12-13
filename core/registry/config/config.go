@@ -525,3 +525,17 @@ func (t *Tree) Get(name string) (core.Plugin, bool) {
 	}
 	return nil, false
 }
+
+// WebAddr is the address the interface should listen on, or empty for the
+// built-in default. It is read from the web plugin's own settings, because the
+// web plugin is the thing that listens: the port is its business, and every
+// plugin's settings live in the same place.
+func (c *Config) WebAddr() string {
+	if c == nil {
+		return ""
+	}
+	if addr, ok := c.PluginSettings["web"]["addr"].(string); ok {
+		return addr
+	}
+	return ""
+}

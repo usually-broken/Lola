@@ -273,6 +273,15 @@ func main() {
 		log.Fatalf("failed to load config: %v", err)
 	}
 
+	// Where the interface listens comes from the config unless the command line
+	// said otherwise. A flag is for a one-off run; the file is for the answer that
+	// should still be true tomorrow.
+	if !flagSet("addr") {
+		if addr := cfg.WebAddr(); addr != "" {
+			*frontendAddr = addr
+		}
+	}
+
 	toolRegistry := tools.New()
 	commandRegistry := commands.New()
 
@@ -676,4 +685,18 @@ func agentFromTree(plugins plugin.Plugins) (agent.Agent, error) {
 		return nil, fmt.Errorf("no agent loop mounted: nothing in the tree can drive a task — add one to %s", config.DefaultPath)
 	}
 	return a, nil
+}
+
+// flagSet reports whether a flag was actually given, as opposed to sitting at
+// its default. It is how a command-line value is told apart from one that was
+// never supplied, so the config can fill the gap without overriding a person who
+// typed something deliberately.
+func flagSet(name string) bool {
+	seen := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			seen = true
+		}
+	})
+	return seen
 }
