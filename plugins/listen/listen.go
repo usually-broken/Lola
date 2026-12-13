@@ -15,8 +15,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -33,13 +31,16 @@ const transcriptionPath = "/audio/transcriptions"
 
 func init() {
 	plugin.Register("listen", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{routes: d.Routes}, nil
+		return &Plugin{routes: d.Routes, cfg: d.Config}, nil
 	})
 }
 
 // Plugin hears.
 type Plugin struct {
 	routes *routes.Registry
+
+	// cfg is this plugin's section of plugins-settings, read when it mounts.
+	cfg map[string]any
 
 	// client gives a slow endpoint room to finish. A transcription of a sentence takes a
 	// second or two; cutting it off at a few hundred milliseconds would be worse than
@@ -86,7 +87,7 @@ func (p *Plugin) hear(w http.ResponseWriter, r *http.Request) {
 		p.client = &http.Client{Timeout: 60 * time.Second}
 	}
 
-	settings := loadSettings()
+	settings := p.loadSettings()
 	if settings.URL == "" {
 		http.Error(w, "listen: no transcription endpoint set — add one in Settings, Voice", http.StatusServiceUnavailable)
 		return
@@ -187,20 +188,16 @@ type settings struct {
 	Key   string `json:"listenKey"`
 }
 
-// loadSettings reads ~/.lola/voice.json. A missing or broken file means "not configured",
-// which is a thing to say clearly, not an error to shout about.
-func loadSettings() settings {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return settings{}
-	}
-	body, err := os.ReadFile(filepath.Join(home, ".lola", "voice.json"))
-	if err != nil {
-		return settings{}
-	}
+// loadSettings reads this plugin's section of plugins-settings. Nothing set means
+// "not configured", which is a thing to say clearly, not an error to shout about.
+func (p *Plugin) loadSettings() settings {
 	var out settings
-	if err := json.Unmarshal(body, &out); err != nil {
-		return settings{}
+	for key, into := range map[string]*string{
+		"listenurl": &out.URL, "listenmodel": &out.Model, "listenkey": &out.Key,
+	} {
+		if v, ok := p.cfg[key].(string); ok {
+			*into = v
+		}
 	}
 	out.URL = strings.TrimSpace(out.URL)
 	out.Model = strings.TrimSpace(out.Model)

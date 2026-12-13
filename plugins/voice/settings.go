@@ -2,12 +2,14 @@ package voice
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
+
+	"github.com/usually-broken/lola/core/registry/config"
 )
 
-// Settings are the voice settings, in one place, kept in ~/.lola/voice.json.
+// Settings are the voice settings, kept in the plugins-settings section of lola.yaml.
 //
 // One file rather than three env vars and no settings screen: the endpoint, the model,
 // the voice and the colour of the ball are all the same decision — what voice mode
@@ -32,15 +34,6 @@ type Settings struct {
 	OrbRim   string `json:"orbRim"`
 }
 
-// SettingsPath is where the file lives.
-func SettingsPath() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".lola", "voice.json")
-}
-
 // DefaultSettings are what somebody who has changed nothing gets: a local model and a
 // blue sky.
 func DefaultSettings() Settings {
@@ -54,61 +47,102 @@ func DefaultSettings() Settings {
 	}
 }
 
-// LoadSettings reads the file, falling back to the defaults for anything missing. A
-// broken file is not a reason to have no voice: it is a reason to have the default one.
-func LoadSettings() Settings {
+// fromConfig reads this plugin's section of plugins-settings, with anything it
+// does not mention left at its default. The section is the truth; the defaults
+// fill the gaps.
+//
+// Keys are lowercase because the config keeps them that way: one spelling in the
+// file, one spelling in the code that reads it.
+func fromConfig(in map[string]any) Settings {
 	out := DefaultSettings()
-
-	path := SettingsPath()
-	if path == "" {
+	if in == nil {
 		return out
 	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return out
+	str := func(key string, into *string) {
+		if v, ok := in[key].(string); ok && v != "" {
+			*into = v
+		}
 	}
-	if err := json.Unmarshal(body, &out); err != nil {
-		return DefaultSettings()
-	}
-
-	// An empty field means "unchanged", not "blank".
-	base := DefaultSettings()
-	if out.Endpoint == "" {
-		out.Endpoint = base.Endpoint
-	}
-	if out.Model == "" {
-		out.Model = base.Model
-	}
-	if out.Voice == "" {
-		out.Voice = base.Voice
-	}
-	if out.OrbCore == "" {
-		out.OrbCore = base.OrbCore
-	}
-	if out.OrbCloud == "" {
-		out.OrbCloud = base.OrbCloud
-	}
-	if out.OrbRim == "" {
-		out.OrbRim = base.OrbRim
-	}
+	str("endpoint", &out.Endpoint)
+	str("model", &out.Model)
+	str("voice", &out.Voice)
+	str("listenurl", &out.ListenURL)
+	str("listenmodel", &out.ListenModel)
+	str("listenkey", &out.ListenKey)
+	str("orbcore", &out.OrbCore)
+	str("orbcloud", &out.OrbCloud)
+	str("orbrim", &out.OrbRim)
 	return out
 }
 
-// SaveSettings writes the file, making the folder if it is not there yet.
-func SaveSettings(s Settings) error {
-	path := SettingsPath()
-	if path == "" {
-		return os.ErrInvalid
+// toConfig turns settings back into what plugins-settings should say. Every key
+// is written, so the file ends up describing the whole of what is in force.
+func toConfig(s Settings) map[string]any {
+	return map[string]any{
+		"endpoint":    s.Endpoint,
+		"model":       s.Model,
+		"voice":       s.Voice,
+		"listenurl":   s.ListenURL,
+		"listenmodel": s.ListenModel,
+		"listenkey":   s.ListenKey,
+		"orbcore":     s.OrbCore,
+		"orbcloud":    s.OrbCloud,
+		"orbrim":      s.OrbRim,
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+}
+
+// current is the settings in force: what the interface last saved, else what
+// lola.yaml says, else the defaults. There is no file of its own to fall back to.
+func (p *Plugin) current() Settings {
+	p.mu.Lock()
+	if p.over != nil {
+		out := *p.over
+		p.mu.Unlock()
+		return out
+	}
+	cfg := p.cfg
+	p.mu.Unlock()
+
+	return fromConfig(cfg)
+}
+
+// save writes a change to lola.yaml and takes it into force at once.
+//
+// Both halves matter. Writing only the file leaves the running harness on the old
+// settings until a restart, so a click appears to work and then quietly does not.
+// Writing only memory loses the change on restart. So: the file first, through the
+// writer that refuses to leave a file that does not parse, and memory second, only
+// once the file is safely in place.
+func (p *Plugin) save(s Settings) error {
+	p.mu.Lock()
+	path := p.configPath
+	p.mu.Unlock()
+
+	// A harness started without a config file has nowhere to write. That is not a
+	// failure: the change still takes effect for this run.
+	if path != "" {
+		existing, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("voice: read %s: %w", path, err)
+		}
+
+		updated := existing
+		for key, value := range toConfig(s) {
+			updated, err = config.SetPluginSetting(updated, "voice", key, value)
+			if err != nil {
+				return fmt.Errorf("voice: %w", err)
+			}
+		}
+		if err := config.SaveSettings(path, updated); err != nil {
+			return fmt.Errorf("voice: %w", err)
+		}
 	}
 
-	body, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, append(body, '\n'), 0o644)
+	p.mu.Lock()
+	p.over = &s
+	p.cfg = toConfig(s)
+	p.mu.Unlock()
+	return nil
 }
 
 // SettingsPathRoute is where the settings screen reads and writes.
@@ -177,7 +211,7 @@ func (p *Plugin) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(LoadSettings())
+		json.NewEncoder(w).Encode(p.current())
 
 	case http.MethodPost:
 		var ask Settings
@@ -185,7 +219,7 @@ func (p *Plugin) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "voice: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := SaveSettings(ask); err != nil {
+		if err := p.save(ask); err != nil {
 			http.Error(w, "voice: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
