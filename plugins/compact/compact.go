@@ -317,11 +317,16 @@ func (p *Plugin) state() (string, bool) {
 	depth := len(p.held())
 	p.mu.Unlock()
 
-	// Counted from the store as well as memory: after a restart the stack is
-	// empty until something asks for it, and reading the chip used to be the
-	// thing that decided whether the chip existed at all.
+	// Counted from the store as well as memory, because after a restart the
+	// stack is empty until something asks for it. Scoped to THIS conversation:
+	// counting the whole store made every session report the total, so a fresh
+	// conversation claimed five compactions it had never had.
 	if depth == 0 {
-		depth = len(p.all())
+		if store := p.store(); store != nil {
+			if saved, err := store.LoadCompactions(p.sessionKey()); err == nil {
+				depth = len(saved)
+			}
+		}
 	}
 
 	if depth > 0 {
