@@ -55,9 +55,11 @@ func TestHearSendsAudioAndReturnsText(t *testing.T) {
 	}))
 	defer server.Close()
 
-	withSettings(t, `{"listenUrl":"`+server.URL+`/v1","listenModel":"whisper-large-v3"}`)
-
-	p := &Plugin{}
+	// Settings come from lola.yaml now, handed over as this plugin's section.
+	p := &Plugin{cfg: map[string]any{
+		"listenurl":   server.URL + "/v1",
+		"listenmodel": "whisper-large-v3",
+	}}
 	if _, err := p.Setup(); err != nil {
 		t.Fatal(err)
 	}
