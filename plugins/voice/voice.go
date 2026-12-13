@@ -56,7 +56,15 @@ const Icon = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke
 
 func init() {
 	plugin.Register("voice", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{out: d.Contributions, registry: d.Prompt, routes: d.Routes, panes: d.Panes, sessions: d.Sessions}, nil
+		return &Plugin{
+			out:        d.Contributions,
+			registry:   d.Prompt,
+			routes:     d.Routes,
+			panes:      d.Panes,
+			sessions:   d.Sessions,
+			cfg:        d.Config,
+			configPath: d.ConfigPath,
+		}, nil
 	})
 }
 
@@ -68,6 +76,16 @@ type Plugin struct {
 	// sessions is where the record keeps what happened to a reply afterwards — being
 	// spoken and then cut off is part of the conversation, not a detail of this turn.
 	sessions plugin.Sessions
+
+	// cfg is this plugin's section of plugins-settings, and configPath is the
+	// file it came from, so a change made in the interface can be written back
+	// rather than living in a file of its own.
+	cfg        map[string]any
+	configPath string
+
+	// over holds what the interface has changed since start. When set it wins
+	// over the file, so a change takes effect now and survives a restart.
+	over *Settings
 
 	// cut is the sentence an interruption landed in, waiting to be explained to the
 	// model on its next turn. Single use: see takeCut.

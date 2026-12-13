@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -41,13 +40,16 @@ const (
 
 func init() {
 	plugin.Register("speak", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{routes: d.Routes}, nil
+		return &Plugin{routes: d.Routes, cfg: d.Config}, nil
 	})
 }
 
 // Plugin speaks text through a speech endpoint.
 type Plugin struct {
 	routes *routes.Registry
+
+	// cfg is this plugin's section of plugins-settings, read when it mounts.
+	cfg map[string]any
 
 	// client gives a slow sentence room to finish. A tight timeout would cut it
 	// off mid-word, which sounds worse than waiting.
@@ -131,7 +133,7 @@ func (p *Plugin) speak(w http.ResponseWriter, r *http.Request) {
 
 	// The file wins over the environment, and the environment over the default: a
 	// person changing a setting should not have to restart anything.
-	cfg := settingsFile()
+	cfg := p.settingsFile()
 
 	voice := strings.TrimSpace(ask.Voice)
 	if voice == "" {
@@ -208,18 +210,15 @@ type spokenSettings struct {
 
 // settingsFile is the same file the voice plugin writes, read fresh each call so a
 // change lands on the next sentence rather than the next restart.
-func settingsFile() spokenSettings {
+func (p *Plugin) settingsFile() spokenSettings {
 	var out spokenSettings
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return out
+	for key, into := range map[string]*string{
+		"endpoint": &out.Endpoint, "model": &out.Model, "voice": &out.Voice,
+	} {
+		if v, ok := p.cfg[key].(string); ok {
+			*into = v
+		}
 	}
-	body, err := os.ReadFile(filepath.Join(home, ".lola", "voice.json"))
-	if err != nil {
-		return out
-	}
-	json.Unmarshal(body, &out)
 	return out
 }
 

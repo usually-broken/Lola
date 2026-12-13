@@ -7,6 +7,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/usually-broken/lola/core"
@@ -15,6 +16,13 @@ import (
 )
 
 // DefaultPath is the config file the harness looks for.
+// DefaultPath names the config a person owns. It is a sentinel rather than a real
+// file name: LoadResolved turns it into the one in the home folder, so the file in
+// force no longer depends on the directory the command happened to run in.
+//
+// It used to be a plain "lola.yaml", read relative to the working directory, which
+// meant starting the harness from the source folder used the repo's copy and
+// starting it anywhere else used the person's. Two files, two answers.
 const DefaultPath = "lola.yaml"
 
 // Config is the parsed contents of lola.yaml.
@@ -32,6 +40,21 @@ type Config struct {
 	// Providers is where model calls can go, in the order listed. The first is
 	// the one the harness starts on.
 	Providers []ProviderSpec
+
+	// PluginSettings is every plugin's own settings, keyed by plugin name. One
+	// section in one file, so "where is that set?" has a single answer and no
+	// plugin keeps a private file beside it.
+	PluginSettings map[string]map[string]any
+
+	// path is where this config was read from. Kept so a change made in the
+	// interface can be written back to the file it came from, rather than to a
+	// guess at where that file probably is.
+	path string
+}
+
+// SettingsFor returns one plugin's settings, or nil when it has none.
+func (c Config) SettingsFor(name string) map[string]any {
+	return c.PluginSettings[name]
 }
 
 // ProviderSpec is one entry in the providers list: an endpoint, a name for it,
@@ -67,7 +90,12 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config: read %s: %w", path, err)
 	}
-	return Parse(data)
+	cfg, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	cfg.path = path
+	return cfg, nil
 }
 
 // LoadResolved loads the config, searching sensible places when path is the
@@ -79,17 +107,25 @@ func Load(path string) (*Config, error) {
 //
 // An explicit path that does not exist is an error, not a search.
 func LoadResolved(path string) (*Config, error) {
-	if data, err := os.ReadFile(path); err == nil {
-		return Parse(data)
-	}
-
+	// The default is the person's own config, always, whatever folder the command
+	// was run in. An explicitly named path still wins, so a test or a second
+	// profile can point somewhere else on purpose.
 	if path == DefaultPath {
-		if data, err := os.ReadFile(home.ConfigPath()); err == nil {
-			return Parse(data)
-		}
+		path = home.ConfigPath()
 	}
 
-	return nil, fmt.Errorf("config: read %s: no such file (looked in the current directory and in %s)", path, home.Dir())
+	// The file it actually read is recorded, not the one it was asked for, so a
+	// plugin that saves writes back to where the settings came from.
+	if data, err := os.ReadFile(path); err == nil {
+		cfg, err := Parse(data)
+		if err != nil {
+			return nil, err
+		}
+		cfg.path = path
+		return cfg, nil
+	}
+
+	return nil, fmt.Errorf("config: read %s: no such file", path)
 }
 
 // Parse reads a Config from raw YAML.
@@ -135,6 +171,12 @@ func Parse(data []byte) (*Config, error) {
 
 		case strings.HasPrefix(trimmed, "providers:"):
 			section, sub, open = "providers", "", -1
+
+		case strings.HasPrefix(trimmed, "plugins-settings:"):
+			section, sub, open = "plugins-settings", "", -1
+			if cfg.PluginSettings == nil {
+				cfg.PluginSettings = map[string]map[string]any{}
+			}
 
 		case strings.HasPrefix(trimmed, "protected:"),
 			strings.HasPrefix(trimmed, "gated:"),
@@ -199,6 +241,28 @@ func Parse(data []byte) (*Config, error) {
 				cfg.Guard.Dangerous = append(cfg.Guard.Dangerous, value)
 			}
 
+		case section == "plugins-settings":
+			// Three levels: the plugin, then its keys.
+			field, rest, ok := splitField(trimmed)
+			if !ok {
+				return nil, fmt.Errorf("config: line %d: unexpected %q under plugins-settings", n+1, trimmed)
+			}
+			// A plugin block opens with a bare `name:` on its own; a key with an
+			// empty value is `key: ""`, which trims to nothing and used to be
+			// mistaken for a plugin name — silently ending the block it was in
+			// and dropping every setting below it.
+			if rest == "" && !strings.Contains(trimmed, ": ") && !strings.HasSuffix(trimmed, ":\"\"") && !strings.HasSuffix(trimmed, ":''") {
+				sub = field
+				if cfg.PluginSettings[sub] == nil {
+					cfg.PluginSettings[sub] = map[string]any{}
+				}
+				continue
+			}
+			if sub == "" {
+				return nil, fmt.Errorf("config: line %d: %q is not inside a plugin block", n+1, trimmed)
+			}
+			cfg.PluginSettings[sub][field] = typedValue(rest)
+
 		case open >= 0 && indent > openIndent:
 			// A field of the provider entry above it.
 			field, rest, ok := splitField(trimmed)
@@ -229,6 +293,20 @@ func Parse(data []byte) (*Config, error) {
 
 // splitField reads "field: value". Only a plain field name counts, so a URL is
 // never mistaken for one: "name: local" is a field, "local=http://…" is not.
+// typedValue reads a setting as the thing it looks like. A threshold is a
+// number and a toggle is a boolean; handing plugins their settings as strings
+// would make every one of them parse its own numbers, differently.
+func typedValue(raw string) any {
+	text := strings.Trim(raw, `"'`)
+	if n, err := strconv.Atoi(text); err == nil {
+		return n
+	}
+	if b, err := strconv.ParseBool(text); err == nil {
+		return b
+	}
+	return text
+}
+
 func splitField(line string) (field, value string, ok bool) {
 	field, value, found := strings.Cut(line, ":")
 	if !found {
@@ -321,6 +399,15 @@ func stripInlineComment(line string) string {
 // Tree is a set of plugins mounted from a config, in order.
 type Tree struct {
 	mounted []mountedPlugin
+
+	// settings is what plugins-settings said, kept so a plugin mounted later
+	// gets its section too. Without it, mounting one at runtime was the only
+	// way to get a plugin with no settings at all.
+	settings map[string]map[string]any
+
+	// path is the file the settings came from, so a mount at runtime can tell a
+	// plugin where to write a change back to.
+	path string
 }
 
 type mountedPlugin struct {
@@ -335,8 +422,12 @@ type mountedPlugin struct {
 // Build is all-or-nothing: if any plugin is unknown or fails to set up, the
 // plugins already mounted are unmounted and the error is returned.
 func (c *Config) Build(deps plugin.Deps) (*Tree, error) {
-	tree := &Tree{}
+	tree := &Tree{settings: c.PluginSettings, path: c.path}
 	for _, name := range c.Plugins {
+		// Each plugin is handed its own section and nothing else: a plugin that
+		// could read another's settings would start depending on them.
+		deps.Config = c.PluginSettings[name]
+		deps.ConfigPath = c.path
 		p, err := plugin.Build(name, deps)
 		if err != nil {
 			_ = tree.Unmount()
@@ -391,6 +482,8 @@ func (t *Tree) MountOne(deps plugin.Deps, name string) error {
 		}
 	}
 
+	deps.Config = t.settings[name]
+	deps.ConfigPath = t.path
 	p, err := plugin.Build(name, deps)
 	if err != nil {
 		return err
