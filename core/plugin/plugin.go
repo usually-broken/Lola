@@ -28,6 +28,17 @@ import (
 // seams a plugin might need to register against. Adding a seam here is how a
 // new kind of plugin gets what it needs, without changing the registry.
 type Deps struct {
+	// Config is this plugin's own section of plugins-settings in lola.yaml, or
+	// nil when the file says nothing about it. Named Config, not Settings,
+	// because Settings is the service a screen reads and writes at runtime —
+	// this is what was written in the file before anything ran.
+	Config map[string]any
+
+	// ConfigPath is the file Config was read from, so a plugin whose settings
+	// are changed in the interface can write them back to the same place rather
+	// than inventing a file beside it.
+	ConfigPath string
+
 	// Tools is the tool registry, for plugins that contribute tools.
 	Tools *tools.Registry
 

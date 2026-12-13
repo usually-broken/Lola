@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,6 +28,7 @@ import (
 	"github.com/usually-broken/lola/core/llm"
 	"github.com/usually-broken/lola/core/plugin"
 	"github.com/usually-broken/lola/core/prompt"
+	"github.com/usually-broken/lola/core/registry/config"
 	"github.com/usually-broken/lola/core/routes"
 	"github.com/usually-broken/lola/core/session"
 )
@@ -89,11 +89,13 @@ const defaultKeep = 4
 func init() {
 	plugin.Register("compact", func(d plugin.Deps) (core.Plugin, error) {
 		return &Plugin{
-			out:     d.Contributions,
-			panes:   d.Panes,
-			routes:  d.Routes,
-			prompt:  d.Prompt,
-			plugins: d.Plugins,
+			out:        d.Contributions,
+			panes:      d.Panes,
+			routes:     d.Routes,
+			prompt:     d.Prompt,
+			plugins:    d.Plugins,
+			cfg:        d.Config,
+			configPath: d.ConfigPath,
 		}, nil
 	})
 }
@@ -105,6 +107,12 @@ type Plugin struct {
 	routes  *routes.Registry
 	prompt  *prompt.Registry
 	plugins plugin.Plugins
+
+	// cfg is this plugin's section of plugins-settings, read when it mounts, and
+	// configPath is the file it came from, so a change in the panel can be
+	// written back to it.
+	cfg        map[string]any
+	configPath string
 
 	mu sync.Mutex
 	// settings, as the person left them.
@@ -681,67 +689,73 @@ func (p *Plugin) undoRoute(w http.ResponseWriter, r *http.Request) {
 	p.settings(w, &http.Request{Method: http.MethodGet})
 }
 
-// settingsFile is where these three live between runs. It sits beside the
-// sessions so it travels with the harness rather than with the terminal it was
-// last set from.
-const settingsFile = "compact.json"
-
-// saved is the plugin's settings as they go to disk.
-type saved struct {
-	Model     string `json:"model"`
-	Threshold int    `json:"threshold"`
-	Keep      int    `json:"keep"`
-}
-
-// dir is the folder the settings file lives in, taken from the session store so
-// there is one answer to "where does this harness keep things".
-func (p *Plugin) dir() string {
-	if store := p.store(); store != nil {
-		return filepath.Dir(store.Path())
-	}
-	return ""
-}
-
-// loadSettings reads what was set last time. A missing file is not an error —
-// it means nobody has changed anything yet.
+// loadSettings reads what plugins-settings says about compact, with the
+// defaults standing in for anything the file leaves out. A plugin that keeps a
+// private file beside it is a plugin that makes "where is that set?" have two
+// answers; lola.yaml is the one answer.
 func (p *Plugin) loadSettings() {
-	path := filepath.Join(p.dir(), settingsFile)
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var in saved
-	if err := json.Unmarshal(body, &in); err != nil {
+	in := p.cfg
+	if in == nil {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if in.Model != "" {
-		p.model = in.Model
+	if model, ok := in["model"].(string); ok && strings.TrimSpace(model) != "" {
+		p.model = strings.TrimSpace(model)
 	}
-	if in.Threshold > 0 {
-		p.threshold = in.Threshold
+	if n, ok := in["threshold"].(int); ok && n > 0 {
+		p.threshold = n
 	}
-	if in.Keep > 0 {
-		p.keep = in.Keep
+	if n, ok := in["keep"].(int); ok && n > 0 {
+		p.keep = n
 	}
 }
 
-// saveSettings writes them back, so a restart does not forget the choice.
-func (p *Plugin) saveSettings() {
-	dir := p.dir()
-	if dir == "" {
-		return
-	}
+// saveSettings writes the current settings into lola.yaml, and only then trusts
+// them.
+//
+// The file comes first because it is the truth: a change that lived only in memory
+// would be forgotten at the next restart, and the panel would have quietly done
+// nothing. The writer refuses to leave a file that does not parse, so a failure
+// here leaves both the file and the running settings as they were.
+func (p *Plugin) saveSettings(changed ...string) error {
 	p.mu.Lock()
-	out := saved{Model: p.model, Threshold: p.threshold, Keep: p.keep}
+	path := p.configPath
+	model := p.model
+	threshold := p.threshold
+	keep := p.keep
 	p.mu.Unlock()
 
-	body, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
-		return
+	if path == "" {
+		return nil
 	}
-	os.WriteFile(filepath.Join(dir, settingsFile), body, 0o644)
+
+	existing, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("compact: read %s: %w", path, err)
+	}
+
+	// Only the keys the caller says changed are written. Writing all three meant
+	// changing the threshold quietly reset the keep and the model, which is the
+	// same class of bug as writing nothing at all.
+	all := map[string]any{"threshold": threshold, "keep": keep, "model": model}
+	keys := map[string]any{}
+	for _, name := range changed {
+		if v, ok := all[name]; ok {
+			keys[name] = v
+		}
+	}
+	updated := existing
+	for key, value := range keys {
+		updated, err = config.SetPluginSetting(updated, "compact", key, value)
+		if err != nil {
+			return fmt.Errorf("compact: %w", err)
+		}
+	}
+	if err := config.SaveSettings(path, updated); err != nil {
+		return fmt.Errorf("compact: %w", err)
+	}
+	return nil
 }
 
 // warnPart is the note the model reads when the conversation has grown past the
@@ -1051,10 +1065,20 @@ func (p *Plugin) currentModel() string {
 }
 
 func (p *Plugin) setModel(value string) error {
+	// Saved first, then kept: a change that failed to reach the file must not be
+	// left in memory pretending it did.
+	want := strings.TrimSpace(value)
 	p.mu.Lock()
-	p.model = strings.TrimSpace(value)
+	was := p.model
+	p.model = want
 	p.mu.Unlock()
-	p.saveSettings()
+
+	if err := p.saveSettings("model"); err != nil {
+		p.mu.Lock()
+		p.model = was
+		p.mu.Unlock()
+		return err
+	}
 	return nil
 }
 
@@ -1064,9 +1088,16 @@ func (p *Plugin) setThreshold(value string) error {
 		return fmt.Errorf("compact: threshold must be a number of at least 1000")
 	}
 	p.mu.Lock()
+	was := p.threshold
 	p.threshold = n
 	p.mu.Unlock()
-	p.saveSettings()
+
+	if err := p.saveSettings("threshold"); err != nil {
+		p.mu.Lock()
+		p.threshold = was
+		p.mu.Unlock()
+		return err
+	}
 	return nil
 }
 
@@ -1077,9 +1108,16 @@ func (p *Plugin) setKeep(value string) error {
 		return fmt.Errorf("compact: keep must be a whole number of at least 2")
 	}
 	p.mu.Lock()
+	was := p.keep
 	p.keep = n
 	p.mu.Unlock()
-	p.saveSettings()
+
+	if err := p.saveSettings("keep"); err != nil {
+		p.mu.Lock()
+		p.keep = was
+		p.mu.Unlock()
+		return err
+	}
 	return nil
 }
 
