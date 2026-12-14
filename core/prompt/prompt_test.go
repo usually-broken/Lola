@@ -3,6 +3,7 @@ package prompt
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPartsAreReadInOrderNotInTheOrderTheyArrived(t *testing.T) {
@@ -119,5 +120,33 @@ func TestALivePartThatSaysNothingIsDropped(t *testing.T) {
 
 	if got := r.Text(); got != "kept" {
 		t.Errorf("assembled %q", got)
+	}
+}
+
+// A live part that asks the registry which model is in use used to deadlock:
+// Parts held the lock while the part tried to take it. A part is somebody else's
+// code and may ask anything, so the lock has to be free by the time it runs.
+func TestLivePartCanAskTheRegistry(t *testing.T) {
+	r := New()
+	r.SetModel("a-model")
+
+	if err := r.Add(Part{
+		Name:  "asks",
+		Order: 1,
+		Live:  func() string { return "model is " + r.Model() },
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan string, 1)
+	go func() { done <- r.Text() }()
+
+	select {
+	case got := <-done:
+		if got == "" {
+			t.Fatal("the prompt came back empty")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("assembling the prompt hung: a live part cannot ask the registry anything")
 	}
 }

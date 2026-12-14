@@ -46,6 +46,30 @@ type Part struct {
 type Registry struct {
 	mu    sync.Mutex
 	parts map[string]Part
+
+	// model is the model tasks are currently run against. It lives here because
+	// the prompt is assembled here, and a part that says which model is running
+	// has to read the same value the run will use rather than a copy that can go
+	// stale.
+	model string
+}
+
+// SetModel records the model in use. Called when the choice changes, so a part
+// that reports it never lags behind.
+func (r *Registry) SetModel(name string) {
+	r.mu.Lock()
+	r.model = name
+	r.mu.Unlock()
+}
+
+// Model is the model in use, or empty when nothing has been chosen yet.
+//
+// Safe to call from a live part: Parts copies the parts out and lets go of the
+// lock before any of them runs.
+func (r *Registry) Model() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.model
 }
 
 // New returns an empty registry.
@@ -102,10 +126,19 @@ func (p Part) resolved() string {
 // live text filled in.
 func (r *Registry) Parts() []Part {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 
-	out := make([]Part, 0, len(r.parts))
+	// The live functions are copied out and the lock released before any of them
+	// runs. They are somebody else's code: a part that asks the registry a
+	// question — which model is in use, say — would otherwise wait forever for a
+	// lock this function is holding while waiting for it.
+	parts := make([]Part, 0, len(r.parts))
 	for _, part := range r.parts {
+		parts = append(parts, part)
+	}
+	r.mu.Unlock()
+
+	out := make([]Part, 0, len(parts))
+	for _, part := range parts {
 		part.Text = part.resolved()
 		out = append(out, part)
 	}

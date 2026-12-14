@@ -483,6 +483,21 @@ body {
 
 .step b { color: var(--accent); font-weight: 600; }
 
+/* A note about the conversation itself, not about anybody's words: a section of
+   it standing for something else, or the model changing. Centred and quiet, so it
+   reads as a signpost between messages rather than as one of them. */
+.note {
+  align-self: center;
+  max-width: 92%;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--muted);
+  text-align: center;
+  padding: 2px 10px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
 .err {
   border-left: 3px solid var(--danger);
   color: var(--danger);
@@ -1241,6 +1256,16 @@ function markdown(text) {
   }
 }
 
+// isInstruction reports whether this system message is the standing instruction at
+// the front of a conversation rather than a note about it.
+//
+// It is the whole brief, thousands of characters; a note is a line. Length alone
+// is the reliable test here, because the instruction is not always first in a
+// resumed conversation.
+function isInstruction(m) {
+  return (m.text || '').length > 400;
+}
+
 function add(cls, text, tool) {
   const empty = document.getElementById('empty');
   if (empty) empty.remove();
@@ -1624,6 +1649,15 @@ async function loadHistory() {
       }
       if (m.role === 'user') {
         add('msg you', m.text);
+      } else if (m.role === 'system') {
+        // A note about the conversation itself: a summary standing in for older
+        // messages, or the model changing under it. Not something either person
+        // said, so it is drawn as a quiet line rather than as a message.
+        //
+        // The first system message is the instruction the harness gives the model,
+        // not a note about the conversation, and it is not shown: it is thousands
+        // of words of housekeeping addressed to the model, not to the person.
+        if (m.text && !isInstruction(m)) add('note', m.text);
       } else if (m.role === 'assistant') {
         // What it said is a message; the call it made is a line under it.
         if (m.text) add('msg lola', m.text);

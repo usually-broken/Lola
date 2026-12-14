@@ -14,6 +14,7 @@ package catalog
 import (
 	// The catalog. Keep sorted.
 	_ "github.com/usually-broken/lola/plugins/agentloop"
+	_ "github.com/usually-broken/lola/plugins/clock"
 	_ "github.com/usually-broken/lola/plugins/compact"
 	_ "github.com/usually-broken/lola/plugins/composer"
 	_ "github.com/usually-broken/lola/plugins/creator"
@@ -26,6 +27,7 @@ import (
 	_ "github.com/usually-broken/lola/plugins/llmrouter"
 	_ "github.com/usually-broken/lola/plugins/memory"
 	_ "github.com/usually-broken/lola/plugins/modechip"
+	_ "github.com/usually-broken/lola/plugins/modelprompt"
 	_ "github.com/usually-broken/lola/plugins/openai"
 	_ "github.com/usually-broken/lola/plugins/promptaftertool"
 	_ "github.com/usually-broken/lola/plugins/promptmode"

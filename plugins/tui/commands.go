@@ -114,6 +114,9 @@ func (u *ui) registerCommands() {
 					return "model: " + u.rt.Model, nil
 				}
 				u.rt.Model = args[0]
+				if u.rt.Prompt != nil {
+					u.rt.Prompt.SetModel(args[0])
+				}
 				return "model is now " + args[0], nil
 			},
 		},

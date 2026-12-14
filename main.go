@@ -316,6 +316,11 @@ func main() {
 		Prompt:        prompts.New(),
 	}
 
+	// Kept, not just handed over: the runtime and the prompt have to be talking
+	// about the same model, so this is the one the startup model is written into.
+	promptRegistry := deps.Prompt
+	promptRegistry.SetModel(*model)
+
 	// The conversation store is decided after the tree is up — it may come from
 	// a keeper plugin — so the seam is handed over now and filled in later.
 	conversations := &sessionsOf{}
@@ -423,7 +428,7 @@ func main() {
 				w.SetAddr(*frontendAddr)
 			}
 		}
-		rt, err := buildRuntime(control, toolRegistry, roots, guardRules, *model, *configPath, modelCalls, sessionStore, settingsSeam)
+		rt, err := buildRuntime(control, toolRegistry, roots, guardRules, promptRegistry, *model, *configPath, modelCalls, sessionStore, settingsSeam)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -647,7 +652,7 @@ func ensureConfig(path string) {
 }
 
 // buildRuntime assembles what a frontend needs from the mounted tree.
-func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath string, provider llm.Provider, sessionStore *session.Store, settingsSeam *settingsOf) (frontend.Runtime, error) {
+func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, promptReg *prompts.Registry, model, configPath string, provider llm.Provider, sessionStore *session.Store, settingsSeam *settingsOf) (frontend.Runtime, error) {
 	loop, err := agentFromTree(plugins)
 	if err != nil {
 		return frontend.Runtime{}, err
@@ -657,6 +662,11 @@ func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *w
 		model, roots, guardRules, plugins.Mounted(), plugin.Names(),
 		configPath, sessionsDir(),
 	), plugins)
+
+	// The settings record the choice; the prompt says it to the model. Wired here
+	// so a change made anywhere reaches both, rather than each caller having to
+	// remember to tell them both.
+	live.WatchPrompt(promptReg)
 	if settingsSeam != nil {
 		settingsSeam.live = live
 	}
@@ -667,6 +677,7 @@ func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *w
 		Tools:       toolRegistry,
 		Plugins:     plugins.Mounted(),
 		Model:       model,
+		Prompt:      promptReg,
 		ConfigPath:  configPath,
 		Sessions:    sessionStore,
 		SessionsDir: sessionsDir(),

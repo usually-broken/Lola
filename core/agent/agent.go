@@ -171,3 +171,12 @@ type Replacer interface {
 	// Unsummarise shows the whole history again, which is what undo now is.
 	Unsummarise() error
 }
+
+// Noter is a conversation that can be told something happened.
+//
+// A note is history, not a task: it is appended as a system message so both the
+// person and the model can see that something changed at that point, and neither
+// mistakes it for something the other said.
+type Noter interface {
+	Note(msg llm.Message) error
+}

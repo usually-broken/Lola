@@ -875,6 +875,11 @@ func (u *ui) registerCommands() {
 					return "model: " + u.model(), nil
 				}
 				u.rt.Model = args[0]
+				// The prompt has to know too, or the line saying which model is
+				// running keeps naming the one before it.
+				if u.rt.Prompt != nil {
+					u.rt.Prompt.SetModel(args[0])
+				}
 				if u.rt.Settings != nil {
 					u.rt.Settings.SetModel(args[0])
 				}

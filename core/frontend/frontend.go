@@ -12,6 +12,7 @@ import (
 	"github.com/usually-broken/lola/core/agent"
 	"github.com/usually-broken/lola/core/guard"
 	"github.com/usually-broken/lola/core/llm"
+	"github.com/usually-broken/lola/core/prompt"
 	"github.com/usually-broken/lola/core/session"
 	"github.com/usually-broken/lola/core/settings"
 	"github.com/usually-broken/lola/core/tools"
@@ -34,6 +35,11 @@ type Runtime struct {
 
 	// Model is the model to run tasks against.
 	Model string
+
+	// Prompt is what the model is told before a task. It is here so a change
+	// made from a frontend can reach the prompt as well as the runtime, rather
+	// than the two disagreeing about which model is in use.
+	Prompt *prompt.Registry
 
 	// ConfigPath is the config file the tree was built from, for display.
 	ConfigPath string

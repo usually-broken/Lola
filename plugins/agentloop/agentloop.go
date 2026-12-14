@@ -129,6 +129,18 @@ func (p *Plugin) Compaction() (int, time.Time) {
 // Summarise hides everything before at from the model behind one note. The
 // messages are kept on disk, so undo is deleting the note — not splicing a run
 // of messages back into a list whose positions have moved since.
+// Note appends a system message saying something happened. It goes through the
+// same save as anything else, so the note survives a restart and the person sees
+// it in the transcript rather than only in the moment.
+func (p *Plugin) Note(msg llm.Message) error {
+	if msg.Role == "" {
+		msg.Role = llm.RoleSystem
+	}
+	p.conv.Append(msg)
+	p.persist("")
+	return nil
+}
+
 func (p *Plugin) Summarise(at int, note llm.Message) error {
 	if at <= 0 || at > len(p.conv.Messages()) {
 		return fmt.Errorf("agent: cannot summarise up to %d of %d messages", at, len(p.conv.Messages()))
