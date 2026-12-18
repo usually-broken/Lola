@@ -46,6 +46,7 @@ var version = "dev"
 // main does not have to import the registry package to satisfy it.
 type mountedTree interface {
 	Names() []string
+	ExternalNames() []string
 	Get(name string) (core.Plugin, bool)
 	MountOne(plugin.Deps, string) error
 	UnmountOne(string) error
@@ -214,8 +215,13 @@ func (t *treeControl) Mounted() []string { return t.reg.Names() }
 // actually is rather than only what it is called.
 func (t *treeControl) Get(name string) (core.Plugin, bool) { return t.reg.Get(name) }
 
-// Available lists every plugin that exists to be mounted.
-func (t *treeControl) Available() []string { return plugin.Names() }
+// Available lists every plugin that exists to be mounted: the ones compiled
+// in, and the ones the config names as external programs.
+func (t *treeControl) Available() []string {
+	names := plugin.Names()
+	names = append(names, t.reg.ExternalNames()...)
+	return names
+}
 
 // Mount builds a plugin by name and adds it to the running tree.
 func (t *treeControl) Mount(name string) error {

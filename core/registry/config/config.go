@@ -503,6 +503,12 @@ type Tree struct {
 	// path is the file the settings came from, so a mount at runtime can tell a
 	// plugin where to write a change back to.
 	path string
+
+	// externalPlans is every external plugin the config named, kept so one can
+	// be mounted again after being taken out. Without it, unmounting an
+	// external plugin was a one-way door: the config knew how to start it, and
+	// the running tree had forgotten.
+	externalPlans []ExternalSpec
 }
 
 type mountedPlugin struct {
@@ -517,7 +523,7 @@ type mountedPlugin struct {
 // Build is all-or-nothing: if any plugin is unknown or fails to set up, the
 // plugins already mounted are unmounted and the error is returned.
 func (c *Config) Build(deps plugin.Deps) (*Tree, error) {
-	tree := &Tree{settings: c.PluginSettings, path: c.path}
+	tree := &Tree{settings: c.PluginSettings, path: c.path, externalPlans: c.External}
 	for _, name := range c.Plugins {
 		// Each plugin is handed its own section and nothing else: a plugin that
 		// could read another's settings would start depending on them.
@@ -584,6 +590,17 @@ func (t *Tree) Names() []string {
 	return names
 }
 
+// ExternalNames lists the external plugins the config named, so an interface
+// can offer to mount one that is not currently in the tree. Without this,
+// unmounting an external plugin left it with no way back.
+func (t *Tree) ExternalNames() []string {
+	names := make([]string, len(t.externalPlans))
+	for i, spec := range t.externalPlans {
+		names[i] = spec.Name
+	}
+	return names
+}
+
 // MountOne adds a single plugin to a running tree, built by name.
 //
 // It deliberately does not behave like Build. Build is all-or-nothing because
@@ -599,6 +616,26 @@ func (t *Tree) MountOne(deps plugin.Deps, name string) error {
 
 	deps.Config = t.settings[name]
 	deps.ConfigPath = t.path
+
+	// An external plugin is not in the compiled registry, so it is started from
+	// the plan the config left behind rather than built by name.
+	for _, spec := range t.externalPlans {
+		if spec.Name != name {
+			continue
+		}
+		proc, err := external.Start(spec.Name, spec.Command, spec.Args...)
+		if err != nil {
+			return err
+		}
+		ext := external.New(proc, deps.Tools)
+		teardown, err := ext.Setup()
+		if err != nil {
+			return fmt.Errorf("config: setup external %s: %w", name, err)
+		}
+		t.mounted = append(t.mounted, mountedPlugin{name: name, plugin: ext, teardown: teardown})
+		return nil
+	}
+
 	p, err := plugin.Build(name, deps)
 	if err != nil {
 		return err
