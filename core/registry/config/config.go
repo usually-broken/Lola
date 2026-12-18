@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/usually-broken/lola/core"
+	"github.com/usually-broken/lola/core/external"
 	"github.com/usually-broken/lola/core/home"
 	"github.com/usually-broken/lola/core/plugin"
 )
@@ -29,6 +30,11 @@ const DefaultPath = "lola.yaml"
 type Config struct {
 	// Plugins is the list of plugin names to mount, in mount order.
 	Plugins []string
+
+	// External is the plugins that are not compiled in: programs the harness
+	// starts and talks to over a pipe. They are listed separately from Plugins
+	// because a name is not enough — the file has to say what to run.
+	External []ExternalSpec
 
 	// Workspace is the list of directories an agent's file tools may touch.
 	// Empty means no workspace is configured.
@@ -74,6 +80,30 @@ type ProviderSpec struct {
 	// or the key itself. The variable name is the better habit: then there is
 	// nothing secret in this file, and nothing secret can end up in a commit.
 	Key string
+}
+
+// ExternalSpec is one plugin that is not compiled into the harness: a program
+// the harness starts and talks to over a pipe.
+//
+// It is written in the config as:
+//
+//	external:
+//	  - name: echoer
+//	    command: /Users/me/plugins/echoer
+//	    args: --config something
+//
+// The name is what appears in logs and in the tree. The command is the program
+// to run, and args is anything it needs to be told.
+type ExternalSpec struct {
+	// Name identifies the plugin. Two entries may not share one.
+	Name string
+
+	// Command is the program to run. A bare name is looked up on PATH, which is
+	// what "python3" means; an absolute path is used as given.
+	Command string
+
+	// Args are the arguments the program is started with.
+	Args []string
 }
 
 // GuardSpec is the guard policy a config can set. Each list, when non-empty,
@@ -172,6 +202,9 @@ func Parse(data []byte) (*Config, error) {
 		case strings.HasPrefix(trimmed, "providers:"):
 			section, sub, open = "providers", "", -1
 
+		case strings.HasPrefix(trimmed, "external:"):
+			section, sub, open = "external", "", -1
+
 		case strings.HasPrefix(trimmed, "plugins-settings:"):
 			section, sub, open = "plugins-settings", "", -1
 			if cfg.PluginSettings == nil {
@@ -226,6 +259,27 @@ func Parse(data []byte) (*Config, error) {
 				continue
 			}
 
+			if section == "external" {
+				// An external plugin is written one field per line:
+				//
+				//	external:
+				//	  - name: echoer
+				//	    command: /path/to/echoer
+				//	    args: --port 0
+				//
+				// A name is not enough to start a program, so unlike plugins
+				// there is no shorthand and nowhere to hide a mistake.
+				if field, rest, ok := splitField(value); ok {
+					cfg.External = append(cfg.External, ExternalSpec{})
+					open, openIndent = len(cfg.External)-1, indent
+					if err := setExternalField(&cfg.External[open], field, rest, n+1); err != nil {
+						return nil, err
+					}
+					continue
+				}
+				return nil, fmt.Errorf("config: line %d: an external plugin needs a name and a command", n+1)
+			}
+
 			open = -1
 
 			switch {
@@ -264,10 +318,17 @@ func Parse(data []byte) (*Config, error) {
 			cfg.PluginSettings[sub][field] = typedValue(rest)
 
 		case open >= 0 && indent > openIndent:
-			// A field of the provider entry above it.
+			// A field of the entry above it — a provider, or an external
+			// plugin. Which one is decided by where `open` was set.
 			field, rest, ok := splitField(trimmed)
 			if !ok {
 				return nil, fmt.Errorf("config: line %d: unexpected %q", n+1, trimmed)
+			}
+			if section == "external" {
+				if err := setExternalField(&cfg.External[open], field, rest, n+1); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			if err := setProviderField(&cfg.Providers[open], field, rest, n+1); err != nil {
 				return nil, err
@@ -286,6 +347,21 @@ func Parse(data []byte) (*Config, error) {
 		if p.URL == "" {
 			return nil, fmt.Errorf("config: provider %q has no url", p.Name)
 		}
+	}
+
+	// Same for external plugins: a name to call it, and a program to run.
+	seenExternal := make(map[string]bool, len(cfg.External))
+	for i, e := range cfg.External {
+		if e.Name == "" {
+			return nil, fmt.Errorf("config: external plugin at position %d has no name", i+1)
+		}
+		if e.Command == "" {
+			return nil, fmt.Errorf("config: external plugin %q has no command", e.Name)
+		}
+		if seenExternal[e.Name] {
+			return nil, fmt.Errorf("config: two external plugins are called %q", e.Name)
+		}
+		seenExternal[e.Name] = true
 	}
 
 	return cfg, nil
@@ -340,6 +416,25 @@ func setProviderField(p *ProviderSpec, field, value string, line int) error {
 		p.Key = value
 	default:
 		return fmt.Errorf("config: line %d: %q is not a provider field (name, url, key)", line, field)
+	}
+	return nil
+}
+
+// setExternalField sets one field of an external plugin entry.
+//
+// Args is a list, written either inline as `args: --port 0` or not at all. It
+// splits on spaces, which is enough for the arguments a plugin program is
+// started with and keeps the tiny format tiny.
+func setExternalField(e *ExternalSpec, field, value string, line int) error {
+	switch field {
+	case "name":
+		e.Name = value
+	case "command":
+		e.Command = value
+	case "args":
+		e.Args = strings.Fields(value)
+	default:
+		return fmt.Errorf("config: line %d: %q is not an external plugin field (name, command, args)", line, field)
 	}
 	return nil
 }
@@ -441,6 +536,26 @@ func (c *Config) Build(deps plugin.Deps) (*Tree, error) {
 		}
 
 		tree.mounted = append(tree.mounted, mountedPlugin{name: name, plugin: p, teardown: teardown})
+	}
+
+	// Then the ones that are not compiled in: start each program and mount
+	// whatever it says it offers. These come after the compiled ones because a
+	// compiled plugin may be what an external one's tools register against.
+	for _, spec := range c.External {
+		p, err := external.Start(spec.Name, spec.Command, spec.Args...)
+		if err != nil {
+			_ = tree.Unmount()
+			return nil, err
+		}
+
+		ext := external.New(p, deps.Tools)
+		teardown, err := ext.Setup()
+		if err != nil {
+			_ = tree.Unmount()
+			return nil, fmt.Errorf("config: setup external %s: %w", spec.Name, err)
+		}
+
+		tree.mounted = append(tree.mounted, mountedPlugin{name: ext.Name(), plugin: ext, teardown: teardown})
 	}
 	return tree, nil
 }
