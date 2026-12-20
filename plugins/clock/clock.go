@@ -57,7 +57,13 @@ func (p *Plugin) Setup() (func() error, error) {
 		return nil, err
 	}
 
-	return func() error { return nil }, nil
+	// Take the part out again on unmount. This used to do nothing, which left
+	// the time in the prompt after the plugin was gone and made mounting it
+	// again fail as a duplicate.
+	return func() error {
+		p.prompt.Remove(part)
+		return nil
+	}, nil
 }
 
 // now is the line itself. It is deliberately short: the model needs the fact, not

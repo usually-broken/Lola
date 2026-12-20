@@ -140,6 +140,11 @@ func (r *Registry) Parts() []Part {
 	out := make([]Part, 0, len(parts))
 	for _, part := range parts {
 		part.Text = part.resolved()
+		// Live is cleared once it has been answered. It used to be left set,
+		// which made Text call resolved() a second time on the same part — a
+		// quiet double call per assembly that cost a round trip down a pipe for
+		// any part whose answer came from somewhere else.
+		part.Live = nil
 		out = append(out, part)
 	}
 	sort.Slice(out, func(i, j int) bool {

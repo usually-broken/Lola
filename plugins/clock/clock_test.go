@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/usually-broken/lola/core/plugin"
+	"github.com/usually-broken/lola/core/prompt"
 )
 
 // The line has to contain a real time, not a placeholder: a plugin that mounts
@@ -50,4 +53,43 @@ func firstTimeMinute(line string) string {
 		return ""
 	}
 	return fields[3]
+}
+
+// TestUnmountingTakesTheTimeOutOfThePrompt: a part left behind after unmount
+// keeps telling the model the time when the plugin that said it is gone, and
+// makes mounting it again fail as a duplicate. Both were real, and both came
+// from a teardown that did nothing.
+func TestUnmountingTakesTheTimeOutOfThePrompt(t *testing.T) {
+	prompts := prompt.New()
+
+	p, err := plugin.Build("clock", plugin.Deps{Prompt: prompts})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+
+	setup, err := p.Setup()
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+
+	if !strings.Contains(prompts.Text(), "The time is") {
+		t.Fatalf("the clock contributed nothing, so this test proves nothing:\n%s", prompts.Text())
+	}
+
+	if err := setup(); err != nil {
+		t.Fatalf("teardown: %v", err)
+	}
+
+	if got := prompts.Text(); got != "" {
+		t.Fatalf("the clock survived its own unmount, prompt is now:\n%s", got)
+	}
+
+	// And it can be mounted again, which is the thing that was broken.
+	again, err := plugin.Build("clock", plugin.Deps{Prompt: prompts})
+	if err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if _, err := again.Setup(); err != nil {
+		t.Fatalf("mounting it again failed: %v", err)
+	}
 }

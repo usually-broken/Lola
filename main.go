@@ -47,6 +47,7 @@ var version = "dev"
 type mountedTree interface {
 	Names() []string
 	ExternalNames() []string
+	AddExternal(name, command string, args []string) error
 	Get(name string) (core.Plugin, bool)
 	MountOne(plugin.Deps, string) error
 	UnmountOne(string) error
@@ -209,16 +210,30 @@ type treeControl struct {
 }
 
 // Mounted lists what is in the tree now.
-func (t *treeControl) Mounted() []string { return t.reg.Names() }
+func (t *treeControl) Mounted() []string {
+	if t.reg == nil {
+		// The tree does not exist yet: this runs while it is being built.
+		return nil
+	}
+	return t.reg.Names()
+}
 
 // Get returns a mounted plugin by name, so a caller can ask what a plugin
 // actually is rather than only what it is called.
-func (t *treeControl) Get(name string) (core.Plugin, bool) { return t.reg.Get(name) }
+func (t *treeControl) Get(name string) (core.Plugin, bool) {
+	if t.reg == nil {
+		return nil, false
+	}
+	return t.reg.Get(name)
+}
 
 // Available lists every plugin that exists to be mounted: the ones compiled
 // in, and the ones the config names as external programs.
 func (t *treeControl) Available() []string {
 	names := plugin.Names()
+	if t.reg == nil {
+		return names
+	}
 	names = append(names, t.reg.ExternalNames()...)
 	return names
 }
@@ -226,6 +241,15 @@ func (t *treeControl) Available() []string {
 // Mount builds a plugin by name and adds it to the running tree.
 func (t *treeControl) Mount(name string) error {
 	return t.reg.MountOne(t.deps, name)
+}
+
+// AddExternal records a plugin written since the harness started, so it can be
+// mounted without a restart.
+func (t *treeControl) AddExternal(name, command string, args []string) error {
+	if t.reg == nil {
+		return fmt.Errorf("no plugin tree")
+	}
+	return t.reg.AddExternal(name, command, args)
 }
 
 // Unmount removes a plugin from the running tree.
@@ -336,6 +360,11 @@ func main() {
 	deps.Adapters = adapters.New()
 	control := &treeControl{deps: deps}
 	deps.Plugins = control
+	// The control kept a copy of deps taken before Plugins was set on it, so
+	// its own copy has no tree. Every plugin mounted later — a mode switch, a
+	// mount from the interface — was built from that copy, and got a nil tree.
+	// That is why list_plugins said the tree was not available.
+	control.deps.Plugins = control
 
 	// The consent seam: how much the guard asks before it acts, offered to
 	// plugins so a control for it can come from one rather than from the

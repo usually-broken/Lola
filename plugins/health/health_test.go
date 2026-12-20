@@ -21,7 +21,9 @@ func (t *tree) Available() []string { return nil }
 func (t *tree) Get(string) (core.Plugin, bool) {
 	return nil, false
 }
-func (t *tree) Mount(string) error   { return nil }
+func (t *tree) Mount(string) error                                    { return nil }
+func (t *tree) AddExternal(name, command string, args []string) error { return nil }
+
 func (t *tree) Unmount(string) error { return nil }
 
 // The plugin offers its path when something can serve it, and the path answers

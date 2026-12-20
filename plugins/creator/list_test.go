@@ -16,11 +16,12 @@ type fakeTree struct {
 	available []string
 }
 
-func (f *fakeTree) Mounted() []string              { return f.mounted }
-func (f *fakeTree) Available() []string            { return f.available }
-func (f *fakeTree) Get(string) (core.Plugin, bool) { return nil, false }
-func (f *fakeTree) Mount(string) error             { return nil }
-func (f *fakeTree) Unmount(string) error           { return nil }
+func (f *fakeTree) Mounted() []string                          { return f.mounted }
+func (f *fakeTree) Available() []string                        { return f.available }
+func (f *fakeTree) Get(string) (core.Plugin, bool)             { return nil, false }
+func (f *fakeTree) Mount(string) error                         { return nil }
+func (f *fakeTree) AddExternal(string, string, []string) error { return nil }
+func (f *fakeTree) Unmount(string) error                       { return nil }
 
 var _ plugin.Plugins = (*fakeTree)(nil)
 

@@ -47,6 +47,32 @@ type Handshake struct {
 	// Tools are the tools it contributes, described exactly as the harness
 	// would describe one of its own.
 	Tools []ToolSpec `json:"tools,omitempty"`
+
+	// Parts are the things it wants added to the prompt — text the model is
+	// told before anything else. A part marked live is asked for its text each
+	// time the prompt is assembled rather than once at mount.
+	Parts []PartSpec `json:"parts,omitempty"`
+}
+
+// PartSpec is one prompt part a plugin offers.
+type PartSpec struct {
+	// Name identifies it. Two parts with one name are a mistake, not a merge.
+	Name string `json:"name"`
+
+	// Order places it: lower comes first.
+	Order int `json:"order,omitempty"`
+
+	// Text is what the model is told. Empty for a live part, which answers
+	// when asked instead.
+	Text string `json:"text,omitempty"`
+
+	// Live means the plugin is asked for the text each time the prompt is
+	// assembled. A part describing something that changes — the time, what is
+	// running — has to be able to answer later rather than once.
+	Live bool `json:"live,omitempty"`
+
+	// About is one line for a screen, so a person can see why it is there.
+	About string `json:"about,omitempty"`
 }
 
 // ToolSpec is one tool a plugin offers. It carries the same three things a
@@ -251,11 +277,19 @@ func (p *Process) fail(err error) {
 }
 
 // Call runs one of the plugin's tools and returns what it said.
-//
-// The caller's context governs the wait: a plugin that takes too long is
-// abandoned by the caller rather than by killing the process, because the next
-// call might be fine.
 func (p *Process) Call(ctx context.Context, tool string, args json.RawMessage) (string, error) {
+	return p.send(ctx, Request{Method: "call", Tool: tool, Args: args})
+}
+
+// Part asks a live prompt part for its text. It is the same conversation as a
+// tool call, with a different method, because a part that answers late is
+// exactly a function the harness has to ring up.
+func (p *Process) Part(ctx context.Context, name string) (string, error) {
+	return p.send(ctx, Request{Method: "part", Tool: name})
+}
+
+// send writes one request and waits for the answer that carries its id.
+func (p *Process) send(ctx context.Context, req Request) (string, error) {
 	p.mu.Lock()
 	p.nextID++
 	id := fmt.Sprintf("%d", p.nextID)
@@ -263,7 +297,7 @@ func (p *Process) Call(ctx context.Context, tool string, args json.RawMessage) (
 	p.waiting[id] = ch
 	p.mu.Unlock()
 
-	req := Request{ID: id, Method: "call", Tool: tool, Args: args}
+	req.ID = id
 	line, err := json.Marshal(req)
 	if err != nil {
 		p.forget(id)

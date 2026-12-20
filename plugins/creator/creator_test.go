@@ -14,9 +14,11 @@ import (
 // probeTree is the plugin tree as the mode sees it.
 type probeTree struct{ mounted []string }
 
-func (t *probeTree) Mounted() []string         { return append([]string(nil), t.mounted...) }
-func (t *probeTree) Available() []string       { return []string{"creator", "greet", "standard"} }
-func (t *probeTree) Mount(name string) error   { t.mounted = append(t.mounted, name); return nil }
+func (t *probeTree) Mounted() []string                                     { return append([]string(nil), t.mounted...) }
+func (t *probeTree) Available() []string                                   { return []string{"creator", "greet", "standard"} }
+func (t *probeTree) Mount(name string) error                               { t.mounted = append(t.mounted, name); return nil }
+func (t *probeTree) AddExternal(name, command string, args []string) error { return nil }
+
 func (t *probeTree) Unmount(name string) error { return nil }
 
 // Get hands back nothing, because this double counts names without holding any
@@ -30,7 +32,7 @@ func newPlugin(t *testing.T) (*Plugin, *tools.Registry, *probeTree) {
 
 	registry := tools.New()
 	tree := &probeTree{}
-	p := New(registry, tree)
+	p := New(registry, tree, "")
 	if _, err := p.Setup(); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -41,7 +43,7 @@ func newPlugin(t *testing.T) (*Plugin, *tools.Registry, *probeTree) {
 // not take the tools away again, unmounting the mode leaves it able to act.
 func TestTheModeAddsItsToolsAndTakesThemAwayAgain(t *testing.T) {
 	registry := tools.New()
-	p := New(registry, &probeTree{})
+	p := New(registry, &probeTree{}, "")
 
 	teardown, err := p.Setup()
 	if err != nil {
@@ -68,10 +70,10 @@ func TestTheModeAddsItsToolsAndTakesThemAwayAgain(t *testing.T) {
 func TestTheModeCannotBeMountedTwice(t *testing.T) {
 	registry := tools.New()
 
-	if _, err := New(registry, &probeTree{}).Setup(); err != nil {
+	if _, err := New(registry, &probeTree{}, "").Setup(); err != nil {
 		t.Fatalf("first Setup: %v", err)
 	}
-	if _, err := New(registry, &probeTree{}).Setup(); err == nil {
+	if _, err := New(registry, &probeTree{}, "").Setup(); err == nil {
 		t.Fatal("the mode mounted twice and stacked its tools")
 	}
 }

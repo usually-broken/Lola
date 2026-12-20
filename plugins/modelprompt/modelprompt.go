@@ -67,7 +67,12 @@ func (p *Plugin) Setup() (func() error, error) {
 		return nil, err
 	}
 
-	return func() error { return nil }, nil
+	// Take the part out again on unmount: a part left behind keeps telling the
+	// model which model it is after the plugin that said so has gone.
+	return func() error {
+		p.prompt.Remove(part)
+		return nil
+	}, nil
 }
 
 // which is the line itself. Empty when nothing has been chosen yet, so the line

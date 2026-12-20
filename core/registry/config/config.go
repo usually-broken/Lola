@@ -554,7 +554,7 @@ func (c *Config) Build(deps plugin.Deps) (*Tree, error) {
 			return nil, err
 		}
 
-		ext := external.New(p, deps.Tools)
+		ext := external.New(p, deps.Tools, deps.Prompt)
 		teardown, err := ext.Setup()
 		if err != nil {
 			_ = tree.Unmount()
@@ -601,6 +601,26 @@ func (t *Tree) ExternalNames() []string {
 	return names
 }
 
+// AddExternal records a new external plugin in the running tree, so it can be
+// mounted now rather than after a restart.
+//
+// It refuses a name that is already known: a second entry with one name would
+// leave the tree unable to tell which program to start.
+func (t *Tree) AddExternal(name, command string, args []string) error {
+	name = strings.TrimSpace(name)
+	command = strings.TrimSpace(command)
+	if name == "" || command == "" {
+		return fmt.Errorf("config: an external plugin needs a name and a command")
+	}
+	for _, spec := range t.externalPlans {
+		if spec.Name == name {
+			return fmt.Errorf("config: %q is already a known external plugin", name)
+		}
+	}
+	t.externalPlans = append(t.externalPlans, ExternalSpec{Name: name, Command: command, Args: args})
+	return nil
+}
+
 // MountOne adds a single plugin to a running tree, built by name.
 //
 // It deliberately does not behave like Build. Build is all-or-nothing because
@@ -627,7 +647,7 @@ func (t *Tree) MountOne(deps plugin.Deps, name string) error {
 		if err != nil {
 			return err
 		}
-		ext := external.New(proc, deps.Tools)
+		ext := external.New(proc, deps.Tools, deps.Prompt)
 		teardown, err := ext.Setup()
 		if err != nil {
 			return fmt.Errorf("config: setup external %s: %w", name, err)

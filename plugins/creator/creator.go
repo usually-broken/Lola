@@ -20,7 +20,7 @@ import (
 
 func init() {
 	plugin.Register("creator", func(d plugin.Deps) (core.Plugin, error) {
-		return New(d.Tools, d.Plugins), nil
+		return New(d.Tools, d.Plugins, d.ConfigPath), nil
 	})
 
 	modes.Define(plugin.Mode{
@@ -34,11 +34,18 @@ func init() {
 type Plugin struct {
 	registry *tools.Registry
 	tree     plugin.Plugins
+
+	// configPath is the file a new plugin is written into. Empty means there
+	// is no config to add to, in which case writing one is refused rather than
+	// done somewhere else — a plugin written to the wrong file is a plugin
+	// that vanishes.
+	configPath string
 }
 
-// New returns the plugin wired to a tool registry and to the plugin tree.
-func New(reg *tools.Registry, tree plugin.Plugins) *Plugin {
-	return &Plugin{registry: reg, tree: tree}
+// New returns the plugin wired to a tool registry, the plugin tree, and the
+// config file a newly written plugin is recorded in.
+func New(reg *tools.Registry, tree plugin.Plugins, configPath string) *Plugin {
+	return &Plugin{registry: reg, tree: tree, configPath: configPath}
 }
 
 // Name identifies this plugin.
@@ -61,7 +68,12 @@ func (p *Plugin) Setup() (func() error, error) {
 	}
 
 	var teardowns []func() error
-	toolset := []tools.Tool{&listPlugins{tree: p.tree}, &mountPlugin{tree: p.tree}}
+	toolset := []tools.Tool{
+		&listPlugins{tree: p.tree},
+		&mountPlugin{tree: p.tree},
+		&writePlugin{configPath: p.configPath, tree: p.tree},
+		&removePlugin{configPath: p.configPath, tree: p.tree},
+	}
 
 	for _, tool := range toolset {
 		teardown, err := p.registry.Register(tool)

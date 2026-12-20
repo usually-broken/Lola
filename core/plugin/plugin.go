@@ -261,6 +261,12 @@ type Plugins interface {
 	// Mount builds a plugin by name and adds it to the running tree.
 	Mount(name string) error
 
+	// AddExternal records a new external plugin — a program and how to run it —
+	// so it can be mounted without restarting the harness. Writing the config
+	// is not enough on its own: the running tree only knows what it was built
+	// with, so a plugin written after startup was unknown until a restart.
+	AddExternal(name, command string, args []string) error
+
 	// Unmount removes a plugin from the running tree and leaves the rest.
 	Unmount(name string) error
 }
