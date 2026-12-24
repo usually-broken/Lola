@@ -554,7 +554,7 @@ func (c *Config) Build(deps plugin.Deps) (*Tree, error) {
 			return nil, err
 		}
 
-		ext := external.New(p, deps.Tools, deps.Prompt)
+		ext := external.New(p, deps.Tools, deps.Prompt, deps.Panes, deps.Contributions)
 		teardown, err := ext.Setup()
 		if err != nil {
 			_ = tree.Unmount()
@@ -647,7 +647,7 @@ func (t *Tree) MountOne(deps plugin.Deps, name string) error {
 		if err != nil {
 			return err
 		}
-		ext := external.New(proc, deps.Tools, deps.Prompt)
+		ext := external.New(proc, deps.Tools, deps.Prompt, deps.Panes, deps.Contributions)
 		teardown, err := ext.Setup()
 		if err != nil {
 			return fmt.Errorf("config: setup external %s: %w", name, err)

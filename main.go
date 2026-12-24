@@ -59,6 +59,23 @@ type mountedTree interface {
 // what happens on the next tool call rather than the next restart.
 type consentOf struct{ rules *guard.Rules }
 
+// askOf puts a question to the person through the same approver the guard uses,
+// so a plugin that needs consent does not need a second channel to the screen.
+type askOf struct{ gate *guard.Gate }
+
+// Ask says what is about to happen and waits for a yes.
+//
+// Nobody watching means no. An approver that cannot answer returns Unavailable,
+// and treating that as consent would make an unattended run the most dangerous
+// one — which is the shape of every story about a machine deleting something at
+// three in the morning.
+func (a askOf) Ask(ctx context.Context, question string) (bool, error) {
+	if a.gate == nil {
+		return false, nil
+	}
+	return a.gate.Ask(ctx, question), nil
+}
+
 // Mode is the mode in force.
 func (c consentOf) Mode() string { return string(c.rules.ModeOf()) }
 
@@ -370,6 +387,15 @@ func main() {
 	// plugins so a control for it can come from one rather than from the
 	// interface. The rules are live, so a change takes effect on the next call.
 	deps.Consent = consentOf{rules: guardRules}
+
+	// The ask seam, so a plugin can put a question to the person before doing
+	// something it cannot undo. Same gate, same approver, same screen.
+	deps.Ask = askOf{gate: gate}
+	// And onto the control's own copy, which was taken before this line. Every
+	// plugin mounted later — a mode switch, a mount from the interface — is built
+	// from that copy, so setting it only on deps left them all with a nil asker.
+	// The same mistake as Plugins, in the same place.
+	control.deps.Ask = deps.Ask
 
 	// The mode seam. It reads which mode is in force off the tree, so the config
 	// file decides where the harness starts and nothing here names a mode.

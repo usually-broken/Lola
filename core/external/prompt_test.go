@@ -26,7 +26,7 @@ for line in sys.stdin:
 	defer func() { _ = p.Stop() }()
 
 	prompts := prompt.New()
-	plugin := New(p, nil, prompts)
+	plugin := New(p, nil, prompts, nil, nil)
 	setup, err := plugin.Setup()
 	if err != nil {
 		t.Fatalf("setup: %v", err)
@@ -62,7 +62,7 @@ for line in sys.stdin:
 	defer func() { _ = p.Stop() }()
 
 	prompts := prompt.New()
-	setup, err := New(p, nil, prompts).Setup()
+	setup, err := New(p, nil, prompts, nil, nil).Setup()
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
@@ -93,7 +93,7 @@ for line in sys.stdin:
 		t.Fatalf("start: %v", err)
 	}
 
-	if _, err := New(p, nil, prompt.New()).Setup(); err == nil {
+	if _, err := New(p, nil, prompt.New(), nil, nil).Setup(); err == nil {
 		t.Fatal("accepted a prompt part with no name")
 	}
 }
@@ -116,7 +116,7 @@ sys.exit(1)
 	defer func() { _ = p.Stop() }()
 
 	prompts := prompt.New()
-	setup, err := New(p, nil, prompts).Setup()
+	setup, err := New(p, nil, prompts, nil, nil).Setup()
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
@@ -150,7 +150,7 @@ for line in sys.stdin:
 	}
 
 	prompts := prompt.New()
-	setup, err := New(p, nil, prompts).Setup()
+	setup, err := New(p, nil, prompts, nil, nil).Setup()
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}

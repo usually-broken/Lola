@@ -249,3 +249,6 @@ func TestAChangeToSomethingNotOfferedIsRefused(t *testing.T) {
 		t.Fatalf("the refusal does not name what was asked for: %q", body)
 	}
 }
+
+// Remove satisfies the contributions seam; these tests do not unmount.
+func (o *offered) Remove(string) {}

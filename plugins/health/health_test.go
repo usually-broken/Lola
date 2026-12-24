@@ -154,3 +154,6 @@ func TestNowhereToDrawIsNotAnError(t *testing.T) {
 		t.Fatalf("a tree with no interface was treated as a failure: %v", err)
 	}
 }
+
+// Remove satisfies the contributions seam; these tests do not unmount.
+func (p *page) Remove(string) {}

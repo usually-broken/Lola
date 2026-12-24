@@ -1,0 +1,8 @@
+[
+  {"file": "writing-a-plugin.md", "about": "How a plugin is written, mounted and torn down. Start here."},
+  {"file": "external-plugins.md", "about": "A plugin as a separate program in any language, talking JSON over stdin and stdout."},
+  {"file": "the-tree.md", "about": "What mounting means, what a plugin contributes, and what unmounting takes away."},
+  {"file": "config.md", "about": "lola.yaml: what goes in it, and what an entry looks like."},
+  {"file": "compaction.md", "about": "How long conversations are shortened, and what is kept."},
+  {"file": "voice.md", "about": "Speaking and listening."}
+]

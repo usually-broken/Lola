@@ -114,3 +114,6 @@ func TestWithNothingOfferingConsentItOffersNothing(t *testing.T) {
 		t.Fatalf("offered %d contributions with no consent behind it, want none", len(out.items))
 	}
 }
+
+// Remove satisfies the contributions seam; these tests do not unmount.
+func (c *collected) Remove(string) {}

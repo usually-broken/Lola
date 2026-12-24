@@ -32,6 +32,28 @@ func (r *Registry) Add(c plugin.Contribution) {
 	r.items = append(r.items, c)
 }
 
+// Remove takes back every contribution a plugin offered.
+//
+// Removed by owner rather than by name, because that is the question actually
+// being asked at unmount: everything this plugin put on the interface should go
+// with it. A chip left behind is a control on screen that changes something no
+// longer there, which is worse than nothing at all.
+func (r *Registry) Remove(owner string) {
+	if owner == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	kept := r.items[:0]
+	for _, c := range r.items {
+		if c.Owner != owner {
+			kept = append(kept, c)
+		}
+	}
+	r.items = kept
+}
+
 // All lists the contributions offered, in the order they were offered.
 //
 // Anything that can change is asked for its value here, so what is returned is

@@ -26,6 +26,7 @@ import (
 type removePlugin struct {
 	configPath string
 	tree       plugin.Plugins
+	ask        plugin.Asker
 }
 
 func (t *removePlugin) Name() string { return "remove_plugin" }
@@ -49,6 +50,10 @@ func (t *removePlugin) Schema() json.RawMessage {
 			"file": {
 				"type": "string",
 				"description": "The file it was written as, e.g. dice.py. Optional: without it the program stays on disk and only the plugin is removed."
+			},
+			"why": {
+				"type": "string",
+				"description": "One line on why it is being removed."
 			}
 		},
 		"required": ["name", "why"]
@@ -58,6 +63,7 @@ func (t *removePlugin) Schema() json.RawMessage {
 type removePluginArgs struct {
 	Name string `json:"name"`
 	File string `json:"file"`
+	Why  string `json:"why"`
 }
 
 func (t *removePlugin) Run(_ context.Context, raw json.RawMessage) (string, error) {
@@ -70,6 +76,29 @@ func (t *removePlugin) Run(_ context.Context, raw json.RawMessage) (string, erro
 	file := strings.TrimSpace(a.File)
 	if name == "" {
 		return "", fmt.Errorf("remove_plugin: a name is required")
+	}
+
+	// Nothing is destroyed without the person saying yes.
+	//
+	// This cannot be a flag in the schema: anything that reads a schema sees the
+	// flag and sets it, which is exactly what happened the first time this was
+	// written. The question has to come from outside the conversation.
+	//
+	// The guard cannot do this job either — it knows about paths and shell
+	// commands, and a removal is neither.
+	if t.ask != nil {
+		question := fmt.Sprintf("%s wants to remove the plugin %q: unmount it, take its entry out of the config", "The harness", name)
+		if file != "" {
+			question += fmt.Sprintf(", and delete %s from disk", filepath.Join(filepath.Dir(t.configPath), "plugins", file))
+		} else {
+			question += ", leaving its program on disk"
+		}
+		question += ". This cannot be undone. Go ahead?"
+
+		ok, err := t.ask.Ask(context.Background(), question)
+		if err != nil || !ok {
+			return fmt.Sprintf("Not removed: %q is still there. The person was asked and did not say yes.", name), nil
+		}
 	}
 
 	var done []string

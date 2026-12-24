@@ -106,3 +106,6 @@ func TestSayingNothingWhenNothingListens(t *testing.T) {
 		t.Errorf("the modes ended up on %q, want creator", sw.mode)
 	}
 }
+
+// Remove satisfies the contributions seam; these tests do not unmount.
+func (c *catcher) Remove(string) {}

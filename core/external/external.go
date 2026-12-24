@@ -28,6 +28,8 @@ import (
 	"os/exec"
 	"sync"
 	"time"
+
+	"github.com/usually-broken/lola/core/plugin"
 )
 
 // Protocol version. A plugin that speaks something else is refused rather than
@@ -52,6 +54,23 @@ type Handshake struct {
 	// told before anything else. A part marked live is asked for its text each
 	// time the prompt is assembled rather than once at mount.
 	Parts []PartSpec `json:"parts,omitempty"`
+
+	// Contributions are the small things it wants on the interface: a chip
+	// above the composer, a fragment of markup, a selector.
+	//
+	// A chip or a selector travels as data and is drawn by the frontend. A
+	// fragment cannot travel as data, because it is markup — so a fragment here
+	// is asked for its text by the same request a live prompt part uses, and the
+	// harness fills it in when the page asks what to draw.
+	Contributions []plugin.Contribution `json:"contributions,omitempty"`
+
+	// Panes are sections it wants drawn in the interface, described as plain
+	// data: a slot, a title, and rows of label and value.
+	//
+	// Data rather than markup on purpose. A frontend lays rows out however it
+	// likes, so the same pane reads correctly in a page, a terminal and a window
+	// — and a plugin does not have to know which one is looking.
+	Panes []plugin.Pane `json:"panes,omitempty"`
 }
 
 // PartSpec is one prompt part a plugin offers.

@@ -51,10 +51,13 @@ Examples of run commands:
 The program MUST speak this protocol, or the harness will refuse it:
 
 1. On the first line, print ONE JSON object and flush it — the handshake:
-   {"protocol":1,"name":"<plugin name>","tools":[...],"parts":[...]}
+   {"protocol":1,"name":"<plugin name>","tools":[...],"parts":[...],"panes":[...],"contributions":[...]}
    protocol must be 1. Both lists are optional.
    A tool is {"name":"...","description":"...","schema":{<JSON Schema>}}
    A part is {"name":"...","text":"..."} for fixed text, or {"name":"...","live":true} to be asked for its text each time the prompt is assembled.
+   A pane is {"slot":"details","title":"...","rows":[{"label":"...","value":"..."}]} — a titled panel on the page.
+   A contribution is {"place":"above-composer","kind":"chip","name":"...","label":"..."} — a small control above the message box.
+   For panes, chips and fragments in full, read the manual: docs_read "external-plugins.md".
 
 2. Then read one line at a time from stdin. Each line is a request:
    {"id":"1","method":"call","tool":"<tool name>","args":{...}}   to run a tool

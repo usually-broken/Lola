@@ -114,3 +114,9 @@ providers:
 #   dangerous:
 #     - rm
 #     - sudo
+
+# Plugins that are not compiled in: the harness starts them and talks to them
+# over a pipe. Any language, no rebuild of the harness.
+external:
+  - name: freemem
+    command: /Users/marcusdowns/.lola/plugins/freemem

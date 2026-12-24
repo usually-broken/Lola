@@ -19,6 +19,8 @@ import (
 	_ "github.com/usually-broken/lola/plugins/composer"
 	_ "github.com/usually-broken/lola/plugins/creator"
 	_ "github.com/usually-broken/lola/plugins/deletefile"
+	_ "github.com/usually-broken/lola/plugins/docs"
+	_ "github.com/usually-broken/lola/plugins/editfile"
 	_ "github.com/usually-broken/lola/plugins/greet"
 	_ "github.com/usually-broken/lola/plugins/guardchip"
 	_ "github.com/usually-broken/lola/plugins/health"

@@ -18,9 +18,11 @@ import (
 // Setup takes no arguments — that is the shape of the plugin interface — so the
 // tool registry has to be handed in when the plugin is made, not when it mounts.
 type Plugin struct {
-	proc   *Process
-	reg    *tools.Registry
-	prompt *prompt.Registry
+	proc    *Process
+	reg     *tools.Registry
+	prompt  *prompt.Registry
+	panes   plugin.Panes
+	contrib plugin.Contributions
 }
 
 // New wraps a started process as a plugin that registers into reg and prompt.
@@ -28,8 +30,8 @@ type Plugin struct {
 // A nil registry is allowed for either: the plugin offers that kind of thing
 // and nothing collects it, rather than crashing the harness, which is the same
 // forgiving shape a compiled plugin handed no registry has.
-func New(p *Process, reg *tools.Registry, prompts *prompt.Registry) *Plugin {
-	return &Plugin{proc: p, reg: reg, prompt: prompts}
+func New(p *Process, reg *tools.Registry, prompts *prompt.Registry, panes plugin.Panes, contrib plugin.Contributions) *Plugin {
+	return &Plugin{proc: p, reg: reg, prompt: prompts, panes: panes, contrib: contrib}
 }
 
 // Name is the plugin's name, as it gave it in its handshake.
@@ -115,12 +117,40 @@ func (p *Plugin) Setup() (func() error, error) {
 		}
 	}
 
+	// Panes next: they are what the interface draws, and drawing happens after
+	// mounting, so this has to be in place before the tree says it is up.
+	//
+	// The titles are remembered, because a pane outliving its plugin is a
+	// section on screen describing something that is no longer there.
+	var addedPanes []string
+	if p.panes != nil {
+		for _, pane := range p.proc.Panes() {
+			p.panes.Add(pane)
+			addedPanes = append(addedPanes, pane.Title)
+		}
+	}
+
+	// Contributions: chips, fragments, selectors. Offered after panes because a
+	// fragment's markup is fetched lazily and the page asks for the list when it
+	// draws, by which time everything is in place.
+	if p.contrib != nil {
+		for _, c := range p.proc.Contributions() {
+			p.contrib.Add(c)
+		}
+	}
+
 	if p.reg == nil {
 		// Nothing is collecting tools, so there is nothing to add. The process
 		// stays running and its teardown still stops it.
 		return func() error {
 			for _, added := range addedParts {
 				p.prompt.Remove(added)
+			}
+			for _, title := range addedPanes {
+				p.panes.Remove(title)
+			}
+			if p.contrib != nil {
+				p.contrib.Remove(p.proc.Name())
 			}
 			return p.proc.Stop()
 		}, nil
@@ -147,6 +177,14 @@ func (p *Plugin) Setup() (func() error, error) {
 			for _, added := range addedParts {
 				p.prompt.Remove(added)
 			}
+		}
+		if p.panes != nil {
+			for _, title := range addedPanes {
+				p.panes.Remove(title)
+			}
+		}
+		if p.contrib != nil {
+			p.contrib.Remove(p.proc.Name())
 		}
 		for i := len(teardowns) - 1; i >= 0; i-- {
 			if err := teardowns[i](); err != nil && firstErr == nil {

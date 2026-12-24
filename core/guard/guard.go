@@ -486,6 +486,19 @@ func (g *Gate) currentApprover() Approver {
 	return g.Approver
 }
 
+// Ask puts a plain question to the person and reports whether they said yes.
+//
+// This is the plugin-facing half of the approver: a plugin that is about to do
+// something it cannot undo describes it here, and gets the same yes or no a
+// gated shell command would. Nobody there to answer means no.
+func (g *Gate) Ask(ctx context.Context, question string) bool {
+	approver := g.currentApprover()
+	if approver == nil {
+		return false
+	}
+	return approver.Approve(ctx, question) == Approved
+}
+
 // Check implements the tools registry's gate.
 func (g *Gate) Check(ctx context.Context, toolName string, args json.RawMessage) (bool, string) {
 	if g.Policy == nil {
