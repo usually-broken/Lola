@@ -40,6 +40,15 @@ type Part struct {
 	// About is one line for a screen, so a person can see why something is in
 	// their prompt rather than having to read the harness.
 	About string `json:"about,omitempty"`
+
+	// Tail puts this part at the end of the request, beside the task, instead of
+	// in the system message at the front.
+	//
+	// It is for parts whose text changes while everything else stays the same.
+	// The front of the request is what a provider caches: a clock at position 0
+	// changes every minute and so the cache never hits, which is a real cost per
+	// turn for a fact that only has to be true when the task is sent.
+	Tail bool `json:"tail,omitempty"`
 }
 
 // Registry is the set of parts currently contributing.
@@ -166,6 +175,30 @@ func (r *Registry) Text() string {
 
 	lines := make([]string, 0, len(parts))
 	for _, part := range parts {
+		if part.Tail {
+			continue // goes beside the task, not in the system message
+		}
+		if text := part.resolved(); text != "" {
+			lines = append(lines, text)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n\n")
+}
+
+// Tail is the parts that belong at the end of the request rather than in the
+// system message: text that changes every turn, so putting it at the front
+// would stop the provider caching the prompt.
+func (r *Registry) Tail() string {
+	parts := r.Parts()
+
+	lines := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if !part.Tail {
+			continue
+		}
 		if text := part.resolved(); text != "" {
 			lines = append(lines, text)
 		}

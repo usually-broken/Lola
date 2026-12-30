@@ -53,6 +53,10 @@ func (p *Plugin) Setup() (func() error, error) {
 		Name:  part,
 		Order: 10,
 		Live:  now,
+		// Beside the task, not in the system message: the time changes every
+		// minute, and at position 0 that would break the provider's cache on
+		// every single turn.
+		Tail: true,
 	}); err != nil {
 		return nil, err
 	}

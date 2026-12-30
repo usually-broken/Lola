@@ -435,6 +435,15 @@ body {
   white-space: nowrap;
 }
 
+/* The marker above the oldest drawn message. Only ever seen while scrolling up
+   through a long conversation. */
+.more-above {
+  font-size: 0.72em;
+  opacity: 0.45;
+  text-align: center;
+  padding: 6px 0;
+}
+
 .compact-line {
   display: flex;
   align-items: center;
@@ -697,6 +706,23 @@ select.chip:hover { color: var(--ink); background: var(--panel); border-color: v
 
 /* The row along the bottom of the card, where the controls live: the model and
    the provider are switchable here rather than only behind a settings screen. */
+#stopBtn {
+  display: none;              /* shown while a run is busy, hidden when not */
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  flex: none;
+  margin-inline-end: 8px;
+}
+#stopBtn.on { display: inline-block; }
+#stopBtn:active { transform: scale(0.92); }
+
 #composer .tools {
   display: flex;
   align-items: center;
@@ -1183,6 +1209,7 @@ button:disabled { opacity: 0.5; cursor: default; }
       <!-- The composer is a plugin's, not the page's. The page keeps the place
            and the socket; what sending means belongs to something else. -->
       <span data-place="composer"></span>
+      <button id="stopBtn" title="Stop politely — the current tool call is declined and the model wraps up">Stop</button>
     </footer>
   </main>
 
@@ -1319,8 +1346,16 @@ function emptyState() {
   return hero;
 }
 
+const stopBtn = document.getElementById('stopBtn');
+stopBtn.addEventListener('click', async () => {
+  stopBtn.disabled = true;
+  await fetch('/api/stop', { method: 'POST' }).catch(() => {});
+  stopBtn.disabled = false;
+});
+
 function setBusy(state) {
   busy = state;
+  if (stopBtn) stopBtn.classList.toggle('on', state);
   sendBtn.disabled = state;
   sendBtn.textContent = state ? '…' : '↑';
 
@@ -1343,7 +1378,7 @@ stream.onmessage = (e) => {
     case 'user':     add('msg you', ev.text); break;
     case 'say':      add('msg lola', ev.text); break;
     case 'partial':  appendPartial(ev.text); break;
-    case 'step':     keepPartial(); add('step', '', ev.tool); break;
+    case 'step':     keepPartial(); add('step', '', ev.text || ev.tool); break;
     // A plugin somewhere in the tree has said something about its own work.
     // Drawn the quiet way a step is drawn: it is narration, not the model.
     case 'note':     add('step', ev.text); break;
@@ -1603,9 +1638,22 @@ function addTiming(timing) {
   lines.appendChild(row);
 }
 
+// How much of a conversation is drawn at once. A long session is megabytes of
+// JSON and thousands of bubbles: the page used to fetch and build all of it to
+// show the last screen, and locked up doing it. So the tail is asked for, and
+// the rest arrives a chunk at a time as the person scrolls up.
+const HISTORY_CHUNK = 120;
+let historyTotal = 0;   // how many messages the conversation holds
+let historyFrom = 0;    // index of the oldest message currently drawn
+let historyMsgs = [];   // fetched so far, oldest first
+
 async function loadHistory() {
   try {
-    const msgs = await (await fetch('/api/history')).json();
+    const res = await fetch('/api/history?limit=' + HISTORY_CHUNK);
+    const msgs = await res.json();
+    historyTotal = parseInt(res.headers.get('X-Total-Messages') || '0', 10) || msgs.length;
+    historyFrom = Math.max(0, historyTotal - msgs.length);
+    historyMsgs = msgs;
     lines.innerHTML = '';
     // A new conversation means the running numbers start again.
     document.dispatchEvent(new CustomEvent('lola:history'));
@@ -1613,6 +1661,14 @@ async function loadHistory() {
       lines.appendChild(emptyState());
       return;
     }
+    drawHistory(msgs);
+  } catch { /* leave it */ }
+}
+
+// drawHistory renders what it was given, and puts a marker above it when there
+// is more conversation before it.
+function drawHistory(msgs) {
+  try {
     const measured = [];
     let context = 0;
     for (const m of msgs) {
@@ -1678,10 +1734,53 @@ async function loadHistory() {
     // After the loop, when the last count has been seen.
     drawContext(context);
 
+    // More conversation above this chunk: mark it and watch for it scrolling
+    // into view.
+    if (historyFrom > 0) {
+      const more = document.createElement('div');
+      more.className = 'more-above';
+      more.id = 'moreAbove';
+      more.textContent = 'loading earlier messages…';
+      lines.insertBefore(more, lines.firstChild);
+      watchMore();
+    }
+
     // Said after the transcript exists: anything decorating it has to run now, not
     // before the page has drawn it, or the decoration is wiped by the draw.
     document.dispatchEvent(new CustomEvent('lola:history-drawn'));
   } catch { /* leave it */ }
+}
+
+// watchMore draws the next chunk up when the marker comes into view, and holds
+// the scroll position so the view does not jump.
+function watchMore() {
+  const more = document.getElementById('moreAbove');
+  if (!more || !('IntersectionObserver' in window)) return;
+
+  const io = new IntersectionObserver(async (entries) => {
+    if (!entries.some(e => e.isIntersecting)) return;
+    io.disconnect();
+
+    try {
+      const res = await fetch('/api/history?limit=' + HISTORY_CHUNK + '&before=' + historyFrom);
+      const older = await res.json();
+      if (!older.length) return;
+
+      historyFrom = Math.max(0, historyFrom - older.length);
+      historyMsgs = older.concat(historyMsgs);
+
+      const keep = transcript.scrollTop;
+      const heightBefore = transcript.scrollHeight;
+
+      // Redraw with the older messages above, then put the scroll back so the
+      // reading position does not move.
+      lines.innerHTML = '';
+      drawHistory(historyMsgs);
+      transcript.scrollTop = keep + (transcript.scrollHeight - heightBefore);
+    } catch { /* leave it */ }
+  }, { root: transcript, rootMargin: '200px' });
+
+  io.observe(more);
 }
 
 stream.onerror = () => { /* EventSource reconnects on its own */ };
@@ -2095,6 +2194,11 @@ document.getElementById('newBtn').addEventListener('click', async () => {
   if (field) field.focus();
 });
 document.getElementById('settingsBtn').addEventListener('click', () => openSettings());
+
+// /settings is the same page opened straight to its settings screen, so it can
+// be shown on its own — a phone web view has no room for an overlay on top of
+// the chat.
+
 document.getElementById('setSave').addEventListener('click', saveSettings);
 document.getElementById('setClose').addEventListener('click', () => { sheet.hidden = true; });
 

@@ -72,16 +72,21 @@ func TestUnmountingTakesTheTimeOutOfThePrompt(t *testing.T) {
 		t.Fatalf("setup: %v", err)
 	}
 
-	if !strings.Contains(prompts.Text(), "The time is") {
-		t.Fatalf("the clock contributed nothing, so this test proves nothing:\n%s", prompts.Text())
+	// The clock lives at the tail now, beside the task, so that a changing time
+	// does not break the provider's cache at the front of the prompt.
+	if !strings.Contains(prompts.Tail(), "The time is") {
+		t.Fatalf("the clock contributed nothing, so this test proves nothing:\n%s", prompts.Tail())
+	}
+	if strings.Contains(prompts.Text(), "The time is") {
+		t.Fatalf("the clock is back in the system prompt — it breaks the cache there:\n%s", prompts.Text())
 	}
 
 	if err := setup(); err != nil {
 		t.Fatalf("teardown: %v", err)
 	}
 
-	if got := prompts.Text(); got != "" {
-		t.Fatalf("the clock survived its own unmount, prompt is now:\n%s", got)
+	if got := prompts.Tail(); got != "" {
+		t.Fatalf("the clock survived its own unmount, tail is now:\n%s", got)
 	}
 
 	// And it can be mounted again, which is the thing that was broken.

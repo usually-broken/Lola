@@ -57,7 +57,15 @@ type mountedTree interface {
 //
 // It holds the live rules rather than a copy, so changing the mode here changes
 // what happens on the next tool call rather than the next restart.
-type consentOf struct{ rules *guard.Rules }
+type consentOf struct {
+	rules *guard.Rules
+
+	// keep is the settings seam, when there is one. Without it a mode chosen in
+	// the interface lived only in the process that chose it: the guard changed,
+	// but nothing wrote it down, so the gateway kept its own idea of the mode
+	// and answered from open while the page said ask.
+	keep *settingsOf
+}
 
 // askOf puts a question to the person through the same approver the guard uses,
 // so a plugin that needs consent does not need a second channel to the screen.
@@ -89,13 +97,17 @@ func (c consentOf) Modes() []string {
 	return out
 }
 
-// SetMode changes it, refusing a mode the guard does not know.
+// SetMode changes it, refusing a mode the guard does not know. It goes through
+// the settings seam when there is one, so the choice is written down and every
+// process reads the same answer.
 func (c consentOf) SetMode(name string) error {
-	m, err := guard.ParseMode(name)
-	if err != nil {
+	if _, err := guard.ParseMode(name); err != nil {
 		return err
 	}
-	return c.rules.SetMode(m)
+	if c.keep != nil && c.keep.live != nil {
+		return c.keep.live.SetMode(name)
+	}
+	return c.rules.SetMode(guard.Mode(name))
 }
 
 // sessionsOf is the conversation store seen through the seam on Deps. The store
@@ -279,7 +291,9 @@ func main() {
 	baseURL := flag.String("base-url", "", "OpenAI-compatible endpoint (default: local Ollama)")
 	configPath := flag.String("config", config.DefaultPath, "path to the plugin config file")
 	frontendName := flag.String("frontend", "", "the frontend plugin to run, by name (see -plugins)")
-	frontendAddr := flag.String("addr", "127.0.0.1:8765", "address for a frontend that listens on one")
+	// Every frontend that listens has its own default: the page on 8765, the API
+	// on 8764. One number here would put whichever ran second on the other's port.
+	frontendAddr := flag.String("addr", "", "address for a frontend that listens on one (each frontend has its own default)")
 	var workspaceFlag repeatableFlag
 	flag.Var(&workspaceFlag, "workspace", "a directory the agent's file tools may touch (repeatable; defaults to the home workspace)")
 	sourceDir := flag.String("source", "", "where the harness's own source lives, so editing it needs approval")
@@ -323,7 +337,11 @@ func main() {
 	// Where the interface listens comes from the config unless the command line
 	// said otherwise. A flag is for a one-off run; the file is for the answer that
 	// should still be true tomorrow.
-	if !flagSet("addr") {
+	//
+	// Only for the web frontend: the address under plugins-settings is the page's,
+	// and handing it to every frontend put the API on the page's port and made it
+	// fail to bind. A frontend that listens has its own default, and it knows it.
+	if !flagSet("addr") && *frontendName == "web" {
 		if addr := cfg.WebAddr(); addr != "" {
 			*frontendAddr = addr
 		}
@@ -386,7 +404,7 @@ func main() {
 	// The consent seam: how much the guard asks before it acts, offered to
 	// plugins so a control for it can come from one rather than from the
 	// interface. The rules are live, so a change takes effect on the next call.
-	deps.Consent = consentOf{rules: guardRules}
+	deps.Consent = consentOf{rules: guardRules, keep: settingsSeam}
 
 	// The ask seam, so a plugin can put a question to the person before doing
 	// something it cannot undo. Same gate, same approver, same screen.

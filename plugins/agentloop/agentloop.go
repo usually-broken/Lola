@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/usually-broken/lola/core"
@@ -29,7 +30,11 @@ const DefaultMaxSteps = 20
 
 func init() {
 	plugin.Register("agent_loop", func(d plugin.Deps) (core.Plugin, error) {
-		return &Plugin{tools: d.Tools, plugins: d.Plugins, prompt: d.Prompt}, nil
+		loop := &Plugin{tools: d.Tools, plugins: d.Plugins, prompt: d.Prompt, panes: d.Panes, stopRequested: make(chan struct{})}
+		if n, ok := d.Config["toolcap"].(int); ok && n >= 0 {
+			loop.toolCap = n
+		}
+		return loop, nil
 	})
 }
 
@@ -37,11 +42,28 @@ func init() {
 type Plugin struct {
 	tools    *tools.Registry
 	maxSteps int
-	conv     agent.Conversation
+
+	// toolCap is how many tool rounds one run may go through. Zero means no
+	// cap, which is how the loop used to run — and how a stuck loop could eat
+	// a session. Adjustable from the interface.
+	toolCap int
+
+	// capOf holds the run whose tool count the cap is counting: the cap is per
+	// run, not per process, so one long conversation does not cap forever.
+	capOf int
+
+	// stopRequested is closed when somebody asks for a stop. Checked between
+	// steps; closing it is the whole request, and one Stop is followed by a
+	// last no-tools call so the run ends in words.
+	stopMu        sync.Mutex
+	stopRequested chan struct{}
+
+	conv agent.Conversation
 
 	// prompt is what the model is told first, assembled by whoever is mounted.
 	// Nil means nobody is, and the text below is used instead.
 	prompt *prompt.Registry
+	panes  plugin.Panes
 
 	// plugins is the tree, asked for a session store when one is needed. The
 	// loop does not build its own: whoever owns the sessions folder offers one.
@@ -81,8 +103,30 @@ func (p *Plugin) About() plugin.About {
 	}
 }
 
-// Setup mounts the plugin. The loop needs nothing set up.
-func (p *Plugin) Setup() (func() error, error) { return func() error { return nil }, nil }
+// toolCapPane is the settings section for the cap. It posts to the web
+// frontend's /api/toolcap, which is the same value the loop reads — one knob,
+// drawn where the person can reach it.
+const paneTitleLoop = "Run safety"
+
+const toolCapPane = `  <h2>Run safety</h2>
+  <p>How many tool rounds one run may go through before it wraps up with words.
+     Zero means no cap.</p>
+  <input id="toolCapInput" type="number" min="0" value="0" inputmode="numeric">
+  <button onclick="fetch('/api/toolcap',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cap:parseInt(document.getElementById('toolCapInput').value||'0')})}).then(r=>r.json()).then(j=>{document.getElementById('toolCapNote').textContent='cap set to '+j.cap})">Save</button>
+  <span id="toolCapNote"></span>`
+
+// Setup offers the pane and gives it back when unmounted.
+func (p *Plugin) Setup() (func() error, error) {
+	if p.panes != nil {
+		p.panes.Add(plugin.Pane{Slot: "settings", Title: paneTitleLoop, Order: 30, Body: toolCapPane})
+	}
+	return func() error {
+		if p.panes != nil {
+			p.panes.Remove(paneTitleLoop)
+		}
+		return nil
+	}, nil
+}
 
 // toolDefs builds the tool list the model is shown from the registry.
 func (p *Plugin) toolDefs() []llm.ToolDef {
@@ -146,19 +190,118 @@ func (p *Plugin) Summarise(at int, note llm.Message) error {
 		return fmt.Errorf("agent: cannot summarise up to %d of %d messages", at, len(p.conv.Messages()))
 	}
 	p.conv.Summarise(at, note)
+	p.persist("")
 	return nil
 }
 
 // Unsummarise shows the whole history again.
 func (p *Plugin) Unsummarise() error {
 	p.conv.Unsummarise()
+	p.persist("")
 	return nil
+}
+
+// Stop asks the current run to end: the next tool request is declined, the
+// conversation is saved, and one last no-tools call lets the model write its
+// closing words. Safe to call when nothing is running — the channel is simply
+// recreated, so one Stop arms exactly one run.
+func (p *Plugin) Stop() {
+	p.stopMu.Lock()
+	defer p.stopMu.Unlock()
+	select {
+	case <-p.stopRequested:
+		// already armed; a second Stop changes nothing
+	default:
+		close(p.stopRequested)
+	}
+}
+
+// stopSignal hands out the channel to watch. It is read under the lock so a
+// reset mid-run cannot swap it out from under a select.
+func (p *Plugin) stopSignal() chan struct{} {
+	p.stopMu.Lock()
+	defer p.stopMu.Unlock()
+	return p.stopRequested
+}
+
+// resetStop re-arms the stop. Without this a closed channel stayed closed for
+// good: one Stop, and every run after it declined its first tool call.
+func (p *Plugin) resetStop() {
+	p.stopMu.Lock()
+	defer p.stopMu.Unlock()
+	select {
+	case <-p.stopRequested:
+		p.stopRequested = make(chan struct{})
+	default:
+	}
+}
+
+// SetToolCap changes the cap for the next run. Zero means uncapped.
+func (p *Plugin) SetToolCap(n int) { p.toolCap = n }
+
+// ToolCap reports the cap in force for the next run.
+func (p *Plugin) ToolCap() int { return p.toolCap }
+
+// SyncSummary re-reads the summary off the session on disk, so a compaction
+// made or undone by another process reaches this loop. The gateway keeps its
+// own conversation; the panel's button is pressed in the web process, and
+// without this the cut stays where it was when this process loaded the session.
+//
+// It reports whether anything changed.
+func (p *Plugin) SyncSummary() bool {
+	store := p.sessionStore()
+	if store == nil || p.sess == nil || p.sess.ID == "" {
+		return false
+	}
+	sess, err := store.Load(p.sess.ID)
+	if err != nil {
+		return false
+	}
+	was, _ := p.conv.Summarised()
+	p.sess.SummaryCut, p.sess.SummaryNote = sess.SummaryCut, sess.SummaryNote
+	switch {
+	case sess.SummaryCut > 0 && sess.SummaryNote != nil:
+		p.conv.Summarise(sess.SummaryCut, *sess.SummaryNote)
+	default:
+		p.conv.Unsummarise()
+	}
+	now, _ := p.conv.Summarised()
+	return was != now
 }
 
 // Reset starts a new conversation. The previous session stays on disk.
 func (p *Plugin) Reset() {
 	p.conv.Reset()
 	p.sess = nil
+}
+
+// Open takes on an existing conversation, and continues it.
+//
+// This is how a frontend starts on a session that already exists rather than on a
+// blank page: the messages go in, and from then on everything said is added to
+// them and saved back under the same id.
+//
+// The summary is restored too when there is one, because a conversation that was
+// compacted continues from its summary, not from the messages the summary already
+// stands in for.
+func (p *Plugin) Open(store *session.Store, sess *session.Session) error {
+	if store == nil || sess == nil {
+		return fmt.Errorf("agentloop: nothing to open")
+	}
+
+	p.conv.Reset()
+	// The summary belongs to the conversation being left, not to this one. Left
+	// behind, its cut points past the end of a shorter conversation and the slice
+	// in View panics.
+	p.conv.ResetSummary()
+	p.conv.Append(sess.Messages...)
+	if sess.SummaryCut > 0 && sess.SummaryNote != nil {
+		p.conv.Summarise(sess.SummaryCut, *sess.SummaryNote)
+	}
+
+	p.store = store
+	p.sess = sess
+	return nil
 }
 
 // SessionID returns the ID of the session being written, empty until the first
@@ -197,6 +340,11 @@ func (p *Plugin) Resume(id string) error {
 	p.sess = sess
 	p.conv.Reset()
 	p.conv.Append(sess.Messages...)
+	// Resume is Open in everything but its name: a conversation that was
+	// compacted continues from its summary, not from what the summary hides.
+	if sess.SummaryCut > 0 && sess.SummaryNote != nil {
+		p.conv.Summarise(sess.SummaryCut, *sess.SummaryNote)
+	}
 	return nil
 }
 
@@ -212,6 +360,10 @@ func (p *Plugin) persist(title string) {
 		p.sess = &session.Session{}
 	}
 	p.sess.Messages = p.conv.Messages()
+	// The cut travels with the conversation. Without this the summary lives in
+	// memory only: the panel lists it and the page hides the messages, while the
+	// next process to open the session sees summary_cut = 0 and sends the lot.
+	p.sess.SummaryCut, p.sess.SummaryNote = p.conv.Summarised()
 	if p.sess.Title == "" {
 		p.sess.Title = title
 	}
@@ -253,6 +405,8 @@ func (p *Plugin) RunWatched(ctx context.Context, provider llm.Provider, model, t
 }
 
 func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task string, onStep func(llm.ToolCall)) (agent.Result, error) {
+	p.resetStop()
+	defer p.resetStop()
 	// At the front, once: a resumed session must not collect copies of the
 	// instruction. The text is asked for each run rather than remembered, so a
 	// plugin mounted mid-conversation is in the very next prompt — and one that
@@ -267,13 +421,37 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 	existing := p.conv.Messages()
 	if len(existing) > 0 && existing[0].Role == llm.RoleSystem {
 		existing[0].Content = instruction
-	} else {
+	} else if cut, note := p.conv.Summarised(); cut > 0 || note != nil {
+		// A summarised conversation must not be rewritten wholesale: the cut
+		// is an index into the messages. Append as before rather than lose it.
 		p.conv.Append(llm.Message{Role: llm.RoleSystem, Content: instruction})
+	} else {
+		// The instruction belongs at the front, once, and nowhere else. A session
+		// that arrived without one used to get a fresh copy appended every run.
+		kept := make([]llm.Message, 0, len(existing))
+		for _, m := range existing {
+			if m.Role == llm.RoleSystem {
+				continue
+			}
+			kept = append(kept, m)
+		}
+		p.conv.Reset()
+		p.conv.Append(llm.Message{Role: llm.RoleSystem, Content: instruction})
+		p.conv.Append(kept...)
 	}
 
 	maxSteps := p.maxSteps
 	if maxSteps <= 0 {
 		maxSteps = DefaultMaxSteps
+	}
+
+	// Parts that change every turn go beside the task, not in the system message
+	// at the front: the front is what a provider caches, and a clock up there
+	// means the cache never hits.
+	if p.prompt != nil {
+		if tail := p.prompt.Tail(); tail != "" {
+			task = task + "\n\n" + tail
+		}
 	}
 
 	// Append the new task to the conversation rather than starting fresh.
@@ -375,6 +553,68 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 			return agent.Result{Content: resp.Content, Messages: p.conv.Messages(), Steps: step}, nil
 		}
 
+		// The cap counts tool rounds, not steps. Reaching it is not a failure:
+		// the loop goes round once more with no tools offered, so the model
+		// has to say something with what it has instead of stopping dead.
+		if p.toolCap > 0 && step >= p.toolCap {
+			if p.OnSay != nil {
+				p.OnSay("Tool cap reached — wrapping up without tools.")
+			}
+			// Answer the calls that were just asked for, or the conversation
+			// ends on a tool request with nothing back: the model has no idea
+			// what happened and comes back empty, which reads as a silent stop.
+			for _, call := range resp.ToolCalls {
+				p.conv.Append(llm.Message{
+					Role:       llm.RoleTool,
+					ToolCallID: call.ID,
+					Content:    "Tool cap reached. No more tools on this run.",
+				})
+			}
+			final, ferr := p.providerCall(ctx, provider, model, p.conv.View())
+			if ferr != nil {
+				p.persist(title(task))
+				return agent.Result{Content: resp.Content, Messages: p.conv.Messages(), Steps: step}, nil
+			}
+			if strings.TrimSpace(final) == "" {
+				final = "Stopped there. Nothing else to say."
+			}
+			p.conv.Append(llm.Message{Role: llm.RoleAssistant, Content: final})
+			p.persist(title(task))
+			return agent.Result{Content: final, Messages: p.conv.Messages(), Steps: step + 1}, nil
+		}
+
+		// Stopping is a request, not a kill: the tool calls are declined, the
+		// conversation is saved, and one last no-tools call asks the model to
+		// write its closing words on what it had done.
+		select {
+		case <-p.stopSignal():
+			declined := make([]llm.ToolCall, 0, len(resp.ToolCalls))
+			for _, call := range resp.ToolCalls {
+				p.conv.Append(llm.Message{
+					Role:       llm.RoleTool,
+					ToolCallID: call.ID,
+					Content:    "Stopped by the person. Do not call this tool again.",
+				})
+				declined = append(declined, call)
+				_ = declined
+			}
+			if p.OnSay != nil {
+				p.OnSay("Stopping there — no more tools.")
+			}
+			final, ferr := p.providerCall(ctx, provider, model, p.conv.View())
+			if ferr != nil {
+				p.persist(title(task))
+				return agent.Result{Content: "", Messages: p.conv.Messages(), Steps: step}, nil
+			}
+			if strings.TrimSpace(final) == "" {
+				final = "Stopped there. Nothing else to say."
+			}
+			p.conv.Append(llm.Message{Role: llm.RoleAssistant, Content: final})
+			p.persist(title(task))
+			return agent.Result{Content: final, Messages: p.conv.Messages(), Steps: step + 1}, nil
+		default:
+		}
+
 		// Run each requested tool and feed the results back.
 		for _, call := range resp.ToolCalls {
 			if onStep != nil {
@@ -386,6 +626,17 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 
 	p.persist(title(task))
 	return agent.Result{Messages: p.conv.Messages(), Steps: maxSteps}, agent.ErrMaxSteps
+}
+
+// providerCall is one model call with the tools taken off, so a stopped or
+// capped run ends in words rather than in nothing.
+func (p *Plugin) providerCall(ctx context.Context, provider llm.Provider, model string, msgs []llm.Message) (string, error) {
+	req := llm.Request{Model: model, Messages: msgs}
+	resp, err := provider.Complete(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	return resp.Content, nil
 }
 
 // title makes a short label from a task, for a session list.

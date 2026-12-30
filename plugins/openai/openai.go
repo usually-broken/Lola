@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -139,7 +140,7 @@ type wireToolCall struct {
 
 type wireMessage struct {
 	Role       string         `json:"role"`
-	Content    string         `json:"content,omitempty"`
+	Content    string         `json:"content"`
 	ToolCalls  []wireToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string         `json:"tool_call_id,omitempty"`
 }
@@ -226,6 +227,10 @@ func (p *Provider) Complete(ctx context.Context, req llm.Request) (llm.Response,
 	if err != nil {
 		return llm.Response{}, fmt.Errorf("openai: encode request: %w", err)
 	}
+	// The exact bytes on the wire, one file, overwritten. A cache that misses on
+	// a prompt that looks identical between turns is invisible until somebody
+	// reads what actually went out.
+	_ = os.WriteFile("/tmp/lola-request.json", body, 0o644)
 
 	httpReq, err := http.NewRequestWithContext(
 		ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(body),

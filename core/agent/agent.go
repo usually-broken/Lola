@@ -107,13 +107,30 @@ func (c *Conversation) Summarised() (int, *llm.Message) { return c.cut, c.note }
 // summarised stretch. The full history stays in Messages, for the interface and
 // for the record.
 func (c *Conversation) View() []llm.Message {
-	if c.note == nil || c.cut <= 0 {
+	// A cut past the end of the conversation is a leftover from a longer one —
+	// switching sessions leaves it behind if the new one has no summary of its
+	// own. Slicing to there panics, so an out-of-range cut is treated as no cut.
+	if c.note == nil || c.cut <= 0 || c.cut >= len(c.messages) {
 		return c.messages
 	}
-	out := make([]llm.Message, 0, len(c.messages)-c.cut+1)
+	out := make([]llm.Message, 0, len(c.messages)-c.cut+2)
+	// The instruction goes first, always. It sits at position 0, which is before
+	// any cut — so dropping everything above the cut dropped the whole prompt
+	// with it, clock and memory and all, and the model ran with nothing but the
+	// summary note. A summarised session is the one place this mattered and the
+	// one place it was happening.
+	if len(c.messages) > 0 && c.messages[0].Role == llm.RoleSystem && c.cut > 0 {
+		out = append(out, c.messages[0])
+	}
 	out = append(out, *c.note)
 	out = append(out, c.messages[c.cut:]...)
 	return out
+}
+
+// ResetSummary clears any summary standing in front of the conversation.
+func (c *Conversation) ResetSummary() {
+	c.cut = 0
+	c.note = nil
 }
 
 // Summarise hides everything before at behind a single note. The messages

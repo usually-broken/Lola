@@ -277,6 +277,13 @@ func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 		return Deny
 	}
 
+	// The dangerous list is the last thing to go, and it goes last: a command
+	// that deletes or overwrites asks in every mode, open included. Open means
+	// nothing else stops to ask — not that rm -rf runs with nobody watching.
+	if toolName == "run_shell" && r.isDangerous(stringField(args, "command")) {
+		return Ask
+	}
+
 	if mode == ModeOpen {
 		return Allow
 	}
@@ -309,9 +316,6 @@ func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 		return Allow
 
 	case "run_shell":
-		if r.isDangerous(stringField(args, "command")) {
-			return Ask
-		}
 		return Allow
 	}
 
