@@ -119,4 +119,4 @@ providers:
 # over a pipe. Any language, no rebuild of the harness.
 external:
   - name: freemem
-    command: /Users/marcusdowns/.lola/plugins/freemem
+    command: /path/to/plugins/freemem
