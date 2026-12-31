@@ -108,7 +108,7 @@ func New(opts Options) *Provider {
 
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 120 * time.Second}
+		client = &http.Client{Timeout: 15 * time.Minute}
 	}
 
 	return &Provider{
