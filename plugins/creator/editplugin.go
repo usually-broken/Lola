@@ -142,8 +142,8 @@ func (t *editPlugin) Run(_ context.Context, raw json.RawMessage) (string, error)
 
 	// Run the build, if this plugin needs one.
 	if strings.TrimSpace(a.Run) != "" {
-		cmdline := strings.ReplaceAll(a.Run, "{path}", path)
-		cmdline = strings.ReplaceAll(cmdline, "{dir}", dir)
+		cmdline := strings.ReplaceAll(a.Run, "{path}", quotePath(path))
+		cmdline = strings.ReplaceAll(cmdline, "{dir}", quotePath(dir))
 		cmd := exec.Command("sh", "-c", cmdline)
 		out, err := cmd.CombinedOutput()
 		if err != nil {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -153,7 +154,7 @@ func (t *writePlugin) Run(ctx context.Context, raw json.RawMessage) (string, err
 	}
 
 	source := filepath.Join(dir, file)
-	command := strings.NewReplacer("{path}", source, "{dir}", dir).Replace(run)
+	command := strings.NewReplacer("{path}", quotePath(source), "{dir}", quotePath(dir)).Replace(run)
 
 	// Refuse to overwrite a program somebody wrote unless asked. A tool that
 	// quietly replaces work is worse than one that stops and says so.
@@ -228,6 +229,24 @@ func (t *writePlugin) Run(ctx context.Context, raw json.RawMessage) (string, err
 // this harness reported it as "handshake is not JSON: invalid character 'l'" —
 // the compiler's own message read as if the plugin had said it, which sent
 // somebody hunting in entirely the wrong place.
+
+// quotePath makes a file path safe to drop into a shell command.
+//
+// The run command is run through a shell, so an unquoted path is read as shell
+// syntax rather than as a name. On Unix that bites when a path contains a space;
+// on Windows it bites every time, because the separator is a backslash and the
+// shell eats it as an escape — C:\Users\me\dice.py becomes C:Usersmedice.py.
+// Single quotes on Unix; on Windows the backslashes are doubled so they survive
+// the shell, and the result is quoted as well.
+func quotePath(p string) string {
+	if runtime.GOOS == "windows" {
+		// Forward slashes: Windows takes them everywhere, and then there is no
+		// backslash left for the shell to eat.
+		return "'" + strings.ReplaceAll(p, "\\", "/") + "'"
+	}
+	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+}
+
 func probe(ctx context.Context, dir, command string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
