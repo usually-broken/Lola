@@ -153,6 +153,21 @@ func (p *Plugin) toolDefs() []llm.ToolDef {
 // the model is sent View(), which may hide a summarised stretch.
 func (p *Plugin) History() []llm.Message { return p.conv.Messages() }
 
+// SummaryText is the note standing in for the summarised stretch, and how many
+// messages it hides. Empty when nothing is summarised.
+//
+// The compactor needs the text, not just the count: compacting a conversation
+// that has already been compacted has to start from the summary it made, or the
+// second summary is written from the raw turns again and the first one's work is
+// thrown away.
+func (p *Plugin) SummaryText() (int, string) {
+	cut, note := p.conv.Summarised()
+	if note == nil || cut <= 0 {
+		return 0, ""
+	}
+	return cut, note.Content
+}
+
 // Compaction reports what a summary is currently standing in for.
 func (p *Plugin) Compaction() (int, time.Time) {
 	cut, note := p.conv.Summarised()
