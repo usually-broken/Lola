@@ -232,6 +232,8 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/providers/add", u.providersAdd)
 	mux.HandleFunc("/api/providers/remove", u.providersRemove)
 	mux.HandleFunc("/api/approve", u.approve)
+	mux.HandleFunc("/api/stop", u.stopRun)
+	mux.HandleFunc("/api/toolcap", u.toolCapGet)
 	mux.HandleFunc("/api/history", u.history)
 	mux.HandleFunc("/api/commands", u.commandsList)
 
@@ -462,9 +464,13 @@ func (u *ui) do(ctx context.Context, task string, onStep func(tool, args string)
 	}
 
 	watch := func(call llm.ToolCall) {
-		// What is shown is the reason the model gave, not the argument blob: the
-		// blob is for the tool, the sentence is for the person.
-		detail := tools.ReasonOrArgs(call.Arguments)
+		// What it is doing, in the guard's own words, then why — "run: echo three"
+		// followed by the caller's sentence. The same line the approving question
+		// shows, so a step reads the same in every mode rather than only in ask.
+		detail := guard.Describe(call.Name, call.Arguments)
+		if reason, err := tools.Reason(call.Arguments); err == nil {
+			detail += " — " + reason
+		}
 		u.broadcast(event{Kind: "step", Tool: call.Name, Text: detail})
 		if onStep != nil {
 			onStep(call.Name, string(call.Arguments))
@@ -554,10 +560,31 @@ type historyMessage struct {
 func (u *ui) history(w http.ResponseWriter, r *http.Request) {
 	msgs := u.rt.Agent.History()
 
+	// Paged, because a long conversation is megabytes of JSON and there is no
+	// point handing the page all of it to draw the last screen. ?limit= is how
+	// many, ?before= is where to stop: the page asks for the tail, then for the
+	// chunk above it as it scrolls up.
+	//
+	// The default is still all of it, so nothing that already calls this
+	// changes behaviour until it asks to be paged.
+	end := len(msgs)
+	if b := r.URL.Query().Get("before"); b != "" {
+		if n, err := strconv.Atoi(b); err == nil && n >= 0 && n < end {
+			end = n
+		}
+	}
+	start := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if n, err := strconv.Atoi(l); err == nil && n > 0 && end-n > 0 {
+			start = end - n
+		}
+	}
+
 	hidden, _ := u.rt.Agent.Compaction()
 
-	out := make([]historyMessage, 0, len(msgs))
-	for i, m := range msgs {
+	out := make([]historyMessage, 0, end-start)
+	for i := start; i < end; i++ {
+		m := msgs[i]
 		row := historyMessage{Role: string(m.Role), Text: m.Content, Timing: m.Timing}
 		if m.Timing != nil {
 			row.PromptTokens = m.Timing.PromptTokens
@@ -576,6 +603,9 @@ func (u *ui) history(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	// How many there are in total, so a caller knows whether there is more above
+	// what it was given rather than guessing from the length it got back.
+	w.Header().Set("X-Total-Messages", strconv.Itoa(len(msgs)))
 	_ = json.NewEncoder(w).Encode(out)
 }
 
@@ -584,6 +614,65 @@ type commandInfo struct {
 	Name        string `json:"name"`
 	Usage       string `json:"usage,omitempty"`
 	Description string `json:"description"`
+}
+
+// writeJSONHelper answers with one JSON object and a status.
+func writeJSONHelper(w http.ResponseWriter, status int, body map[string]any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// stopRun asks the running task to stop: the tool call in flight is declined,
+// so the model writes its closing words instead of being cut mid-sentence.
+func (u *ui) stopRun(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	u.mu.Lock()
+	busy := u.busy
+	u.mu.Unlock()
+	if !busy {
+		writeJSONHelper(w, http.StatusOK, map[string]any{"wasRunning": false})
+		return
+	}
+	if s, ok := u.rt.Agent.(interface{ Stop() }); ok {
+		s.Stop()
+		writeJSONHelper(w, http.StatusOK, map[string]any{"wasRunning": true})
+		return
+	}
+	http.Error(w, "web: this agent cannot be stopped", http.StatusNotImplemented)
+}
+
+// toolCapGet reports the cap in force, and sets it when a new one arrives.
+func (u *ui) toolCapGet(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		if s, ok := u.rt.Agent.(interface{ ToolCap() int }); ok {
+			writeJSONHelper(w, http.StatusOK, map[string]any{"cap": s.ToolCap()})
+			return
+		}
+		writeJSONHelper(w, http.StatusOK, map[string]any{"cap": 0})
+	case http.MethodPost:
+		var in struct {
+			Cap int `json:"cap"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			http.Error(w, "web: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if in.Cap < 0 {
+			in.Cap = 0
+		}
+		if s, ok := u.rt.Agent.(interface{ SetToolCap(int) }); ok {
+			s.SetToolCap(in.Cap)
+			writeJSONHelper(w, http.StatusOK, map[string]any{"cap": in.Cap})
+			return
+		}
+		http.Error(w, "web: this agent cannot cap tools", http.StatusNotImplemented)
+	default:
+		http.Error(w, "web: GET or POST", http.StatusMethodNotAllowed)
+	}
 }
 
 // commandsList reports what the interface can do, so the page can show it
@@ -875,6 +964,11 @@ func (u *ui) registerCommands() {
 					return "model: " + u.model(), nil
 				}
 				u.rt.Model = args[0]
+				// The prompt has to know too, or the line saying which model is
+				// running keeps naming the one before it.
+				if u.rt.Prompt != nil {
+					u.rt.Prompt.SetModel(args[0])
+				}
 				if u.rt.Settings != nil {
 					u.rt.Settings.SetModel(args[0])
 				}

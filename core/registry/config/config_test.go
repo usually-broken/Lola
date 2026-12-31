@@ -104,3 +104,66 @@ func TestBuildEmptyConfigMountsNothing(t *testing.T) {
 		t.Fatalf("names = %v, want empty", tree.Names())
 	}
 }
+
+// TestParseExternalPlugin: an external plugin is a name and a program, read
+// from the same tiny format as everything else.
+func TestParseExternalPlugin(t *testing.T) {
+	cfg, err := Parse([]byte(`
+plugins:
+  - greet
+
+external:
+  - name: echoer
+    command: /Users/me/plugins/echoer
+    args: --config thing.json
+  - name: lister
+    command: python3
+`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(cfg.External) != 2 {
+		t.Fatalf("got %d external plugins, want 2", len(cfg.External))
+	}
+	first := cfg.External[0]
+	if first.Name != "echoer" || first.Command != "/Users/me/plugins/echoer" {
+		t.Fatalf("first = %+v", first)
+	}
+	if len(first.Args) != 2 || first.Args[0] != "--config" || first.Args[1] != "thing.json" {
+		t.Fatalf("args = %v", first.Args)
+	}
+	if cfg.External[1].Command != "python3" || len(cfg.External[1].Args) != 0 {
+		t.Fatalf("second = %+v", cfg.External[1])
+	}
+	// The plugins list must be untouched by any of this.
+	if len(cfg.Plugins) != 1 || cfg.Plugins[0] != "greet" {
+		t.Fatalf("plugins = %v", cfg.Plugins)
+	}
+}
+
+// TestExternalNeedsCommand: a name with nothing to run is refused, and the
+// error says which one.
+func TestExternalNeedsCommand(t *testing.T) {
+	_, err := Parse([]byte("external:\n  - name: nothing\n"))
+	if err == nil {
+		t.Fatal("accepted an external plugin with no command")
+	}
+	if !strings.Contains(err.Error(), "nothing") {
+		t.Fatalf("error does not name it: %v", err)
+	}
+}
+
+// TestExternalNamesAreUnique: two plugins with one name would be one plugin in
+// the tree and a mystery at the other end of a pipe.
+func TestExternalNamesAreUnique(t *testing.T) {
+	_, err := Parse([]byte(`
+external:
+  - name: twice
+    command: /a
+  - name: twice
+    command: /b
+`))
+	if err == nil {
+		t.Fatal("accepted two external plugins with the same name")
+	}
+}

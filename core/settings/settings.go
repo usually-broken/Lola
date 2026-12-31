@@ -8,6 +8,7 @@
 package settings
 
 import (
+	"github.com/usually-broken/lola/core/prompt"
 	"sync"
 
 	"github.com/usually-broken/lola/core/guard"
@@ -31,8 +32,12 @@ type Snapshot struct {
 
 // Settings is what a frontend can read and change while the harness runs.
 type Settings struct {
-	mu      sync.RWMutex
-	model   string
+	mu    sync.RWMutex
+	model string
+
+	// prompts is told whenever the model changes, so the two never disagree
+	// about what is running.
+	prompts *prompt.Registry
 	roots   *workspace.Roots
 	rules   *guard.Rules
 	mounted []string
@@ -68,11 +73,34 @@ func (s *Settings) Model() string {
 
 // SetModel changes the model. It takes effect on the next run, and is kept if
 // this view has somewhere to keep it.
+//
+// It also tells the prompt, because the prompt is where the model is described to
+// itself. Changing the model in one place and not the other is how the harness
+// came to tell the model it was something it no longer was.
 func (s *Settings) SetModel(model string) {
 	s.mu.Lock()
 	s.model = model
+	prompts := s.prompts
 	s.mu.Unlock()
+
 	s.keep("model", model)
+
+	if prompts != nil {
+		prompts.SetModel(model)
+	}
+}
+
+// WatchPrompt gives the settings the prompt to notify when the model changes.
+// One place records the choice, and everything that needs to know hears it.
+func (s *Settings) WatchPrompt(r *prompt.Registry) {
+	s.mu.Lock()
+	s.prompts = r
+	model := s.model
+	s.mu.Unlock()
+
+	if r != nil && model != "" {
+		r.SetModel(model)
+	}
 }
 
 // Snapshot reports everything at once.

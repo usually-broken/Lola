@@ -27,7 +27,9 @@ func (t *keeperTree) Get(name string) (core.Plugin, bool) {
 	return t.held, true
 }
 
-func (t *keeperTree) Mount(string) error   { return nil }
+func (t *keeperTree) Mount(string) error                                    { return nil }
+func (t *keeperTree) AddExternal(name, command string, args []string) error { return nil }
+
 func (t *keeperTree) Unmount(string) error { return nil }
 
 // aKeeper is the smallest thing that can hand out a store.

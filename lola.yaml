@@ -19,8 +19,8 @@ plugins:
   # store rather than building their own.
   - sessions
   - agent_loop
-  # compact puts the summary chip above the composer and can rewrite part of
-  # the conversation into a summary, with undo.
+  # compact puts the summary chip above the composer and can replace part of the
+  # conversation with a summary, with undo.
   - compact
   # speeds shows how fast the model is answering; memory lets the conversation
   # outlive a restart; localear is the speech input.
@@ -119,3 +119,9 @@ providers:
 #   dangerous:
 #     - rm
 #     - sudo
+
+# Plugins that are not compiled in: the harness starts them and talks to them
+# over a pipe. Any language, no rebuild of the harness.
+external:
+  - name: freemem
+    command: /path/to/plugins/freemem

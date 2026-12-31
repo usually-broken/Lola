@@ -12,6 +12,7 @@
 package plugin
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"sync"
@@ -97,6 +98,26 @@ type Deps struct {
 	// than sending an empty prompt — a harness with no prompt is worse than one
 	// with a boring prompt.
 	Prompt *prompt.Registry
+
+	// Ask puts a question to the person before a plugin does something that
+	// cannot be undone. Nil means nobody is there to answer, which a plugin must
+	// treat as a refusal rather than a yes.
+	//
+	// This exists because a plugin cannot ask the model for permission: anything
+	// that reads a schema sees the flag that grants it, and sets it. The check has
+	// to come from outside the conversation, which is what this is.
+	Ask Asker
+}
+
+// Asker is the person at the other end, if there is one.
+//
+// It is deliberately one method and no policy: the caller asks a plain question
+// and gets a plain answer. Deciding *when* to ask is the plugin's judgement about
+// its own action, not something the harness can know.
+type Asker interface {
+	// Ask describes what is about to happen, in words a person can act on, and
+	// reports whether they said yes.
+	Ask(ctx context.Context, question string) (bool, error)
 }
 
 // Pane is a panel a plugin contributes to the interface: where it goes, what
@@ -260,6 +281,12 @@ type Plugins interface {
 
 	// Mount builds a plugin by name and adds it to the running tree.
 	Mount(name string) error
+
+	// AddExternal records a new external plugin — a program and how to run it —
+	// so it can be mounted without restarting the harness. Writing the config
+	// is not enough on its own: the running tree only knows what it was built
+	// with, so a plugin written after startup was unknown until a restart.
+	AddExternal(name, command string, args []string) error
 
 	// Unmount removes a plugin from the running tree and leaves the rest.
 	Unmount(name string) error

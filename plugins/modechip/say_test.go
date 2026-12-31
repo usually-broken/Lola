@@ -26,8 +26,9 @@ func (t *speakers) Get(name string) (core.Plugin, bool) {
 	}
 	return nil, false
 }
-func (t *speakers) Mount(string) error   { return nil }
-func (t *speakers) Unmount(string) error { return nil }
+func (t *speakers) Mount(string) error                         { return nil }
+func (t *speakers) AddExternal(string, string, []string) error { return nil }
+func (t *speakers) Unmount(string) error                       { return nil }
 
 // switcher stands in for the modes seam.
 type switcher struct{ mode string }
@@ -105,3 +106,6 @@ func TestSayingNothingWhenNothingListens(t *testing.T) {
 		t.Errorf("the modes ended up on %q, want creator", sw.mode)
 	}
 }
+
+// Remove satisfies the contributions seam; these tests do not unmount.
+func (c *catcher) Remove(string) {}

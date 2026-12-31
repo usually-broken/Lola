@@ -46,6 +46,8 @@ var version = "dev"
 // main does not have to import the registry package to satisfy it.
 type mountedTree interface {
 	Names() []string
+	ExternalNames() []string
+	AddExternal(name, command string, args []string) error
 	Get(name string) (core.Plugin, bool)
 	MountOne(plugin.Deps, string) error
 	UnmountOne(string) error
@@ -55,7 +57,32 @@ type mountedTree interface {
 //
 // It holds the live rules rather than a copy, so changing the mode here changes
 // what happens on the next tool call rather than the next restart.
-type consentOf struct{ rules *guard.Rules }
+type consentOf struct {
+	rules *guard.Rules
+
+	// keep is the settings seam, when there is one. Without it a mode chosen in
+	// the interface lived only in the process that chose it: the guard changed,
+	// but nothing wrote it down, so the gateway kept its own idea of the mode
+	// and answered from open while the page said ask.
+	keep *settingsOf
+}
+
+// askOf puts a question to the person through the same approver the guard uses,
+// so a plugin that needs consent does not need a second channel to the screen.
+type askOf struct{ gate *guard.Gate }
+
+// Ask says what is about to happen and waits for a yes.
+//
+// Nobody watching means no. An approver that cannot answer returns Unavailable,
+// and treating that as consent would make an unattended run the most dangerous
+// one — which is the shape of every story about a machine deleting something at
+// three in the morning.
+func (a askOf) Ask(ctx context.Context, question string) (bool, error) {
+	if a.gate == nil {
+		return false, nil
+	}
+	return a.gate.Ask(ctx, question), nil
+}
 
 // Mode is the mode in force.
 func (c consentOf) Mode() string { return string(c.rules.ModeOf()) }
@@ -70,13 +97,17 @@ func (c consentOf) Modes() []string {
 	return out
 }
 
-// SetMode changes it, refusing a mode the guard does not know.
+// SetMode changes it, refusing a mode the guard does not know. It goes through
+// the settings seam when there is one, so the choice is written down and every
+// process reads the same answer.
 func (c consentOf) SetMode(name string) error {
-	m, err := guard.ParseMode(name)
-	if err != nil {
+	if _, err := guard.ParseMode(name); err != nil {
 		return err
 	}
-	return c.rules.SetMode(m)
+	if c.keep != nil && c.keep.live != nil {
+		return c.keep.live.SetMode(name)
+	}
+	return c.rules.SetMode(guard.Mode(name))
 }
 
 // sessionsOf is the conversation store seen through the seam on Deps. The store
@@ -208,18 +239,46 @@ type treeControl struct {
 }
 
 // Mounted lists what is in the tree now.
-func (t *treeControl) Mounted() []string { return t.reg.Names() }
+func (t *treeControl) Mounted() []string {
+	if t.reg == nil {
+		// The tree does not exist yet: this runs while it is being built.
+		return nil
+	}
+	return t.reg.Names()
+}
 
 // Get returns a mounted plugin by name, so a caller can ask what a plugin
 // actually is rather than only what it is called.
-func (t *treeControl) Get(name string) (core.Plugin, bool) { return t.reg.Get(name) }
+func (t *treeControl) Get(name string) (core.Plugin, bool) {
+	if t.reg == nil {
+		return nil, false
+	}
+	return t.reg.Get(name)
+}
 
-// Available lists every plugin that exists to be mounted.
-func (t *treeControl) Available() []string { return plugin.Names() }
+// Available lists every plugin that exists to be mounted: the ones compiled
+// in, and the ones the config names as external programs.
+func (t *treeControl) Available() []string {
+	names := plugin.Names()
+	if t.reg == nil {
+		return names
+	}
+	names = append(names, t.reg.ExternalNames()...)
+	return names
+}
 
 // Mount builds a plugin by name and adds it to the running tree.
 func (t *treeControl) Mount(name string) error {
 	return t.reg.MountOne(t.deps, name)
+}
+
+// AddExternal records a plugin written since the harness started, so it can be
+// mounted without a restart.
+func (t *treeControl) AddExternal(name, command string, args []string) error {
+	if t.reg == nil {
+		return fmt.Errorf("no plugin tree")
+	}
+	return t.reg.AddExternal(name, command, args)
 }
 
 // Unmount removes a plugin from the running tree.
@@ -232,7 +291,9 @@ func main() {
 	baseURL := flag.String("base-url", "", "OpenAI-compatible endpoint (default: local Ollama)")
 	configPath := flag.String("config", config.DefaultPath, "path to the plugin config file")
 	frontendName := flag.String("frontend", "", "the frontend plugin to run, by name (see -plugins)")
-	frontendAddr := flag.String("addr", "127.0.0.1:8765", "address for a frontend that listens on one")
+	// Every frontend that listens has its own default: the page on 8765, the API
+	// on 8764. One number here would put whichever ran second on the other's port.
+	frontendAddr := flag.String("addr", "", "address for a frontend that listens on one (each frontend has its own default)")
 	var workspaceFlag repeatableFlag
 	flag.Var(&workspaceFlag, "workspace", "a directory the agent's file tools may touch (repeatable; defaults to the home workspace)")
 	sourceDir := flag.String("source", "", "where the harness's own source lives, so editing it needs approval")
@@ -276,7 +337,11 @@ func main() {
 	// Where the interface listens comes from the config unless the command line
 	// said otherwise. A flag is for a one-off run; the file is for the answer that
 	// should still be true tomorrow.
-	if !flagSet("addr") {
+	//
+	// Only for the web frontend: the address under plugins-settings is the page's,
+	// and handing it to every frontend put the API on the page's port and made it
+	// fail to bind. A frontend that listens has its own default, and it knows it.
+	if !flagSet("addr") && *frontendName == "web" {
 		if addr := cfg.WebAddr(); addr != "" {
 			*frontendAddr = addr
 		}
@@ -316,6 +381,11 @@ func main() {
 		Prompt:        prompts.New(),
 	}
 
+	// Kept, not just handed over: the runtime and the prompt have to be talking
+	// about the same model, so this is the one the startup model is written into.
+	promptRegistry := deps.Prompt
+	promptRegistry.SetModel(*model)
+
 	// The conversation store is decided after the tree is up — it may come from
 	// a keeper plugin — so the seam is handed over now and filled in later.
 	conversations := &sessionsOf{}
@@ -325,11 +395,25 @@ func main() {
 	deps.Adapters = adapters.New()
 	control := &treeControl{deps: deps}
 	deps.Plugins = control
+	// The control kept a copy of deps taken before Plugins was set on it, so
+	// its own copy has no tree. Every plugin mounted later — a mode switch, a
+	// mount from the interface — was built from that copy, and got a nil tree.
+	// That is why list_plugins said the tree was not available.
+	control.deps.Plugins = control
 
 	// The consent seam: how much the guard asks before it acts, offered to
 	// plugins so a control for it can come from one rather than from the
 	// interface. The rules are live, so a change takes effect on the next call.
-	deps.Consent = consentOf{rules: guardRules}
+	deps.Consent = consentOf{rules: guardRules, keep: settingsSeam}
+
+	// The ask seam, so a plugin can put a question to the person before doing
+	// something it cannot undo. Same gate, same approver, same screen.
+	deps.Ask = askOf{gate: gate}
+	// And onto the control's own copy, which was taken before this line. Every
+	// plugin mounted later — a mode switch, a mount from the interface — is built
+	// from that copy, so setting it only on deps left them all with a nil asker.
+	// The same mistake as Plugins, in the same place.
+	control.deps.Ask = deps.Ask
 
 	// The mode seam. It reads which mode is in force off the tree, so the config
 	// file decides where the harness starts and nothing here names a mode.
@@ -423,7 +507,7 @@ func main() {
 				w.SetAddr(*frontendAddr)
 			}
 		}
-		rt, err := buildRuntime(control, toolRegistry, roots, guardRules, *model, *configPath, modelCalls, sessionStore, settingsSeam)
+		rt, err := buildRuntime(control, toolRegistry, roots, guardRules, promptRegistry, *model, *configPath, modelCalls, sessionStore, settingsSeam)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -647,7 +731,7 @@ func ensureConfig(path string) {
 }
 
 // buildRuntime assembles what a frontend needs from the mounted tree.
-func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, model, configPath string, provider llm.Provider, sessionStore *session.Store, settingsSeam *settingsOf) (frontend.Runtime, error) {
+func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *workspace.Roots, guardRules *guard.Rules, promptReg *prompts.Registry, model, configPath string, provider llm.Provider, sessionStore *session.Store, settingsSeam *settingsOf) (frontend.Runtime, error) {
 	loop, err := agentFromTree(plugins)
 	if err != nil {
 		return frontend.Runtime{}, err
@@ -657,6 +741,11 @@ func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *w
 		model, roots, guardRules, plugins.Mounted(), plugin.Names(),
 		configPath, sessionsDir(),
 	), plugins)
+
+	// The settings record the choice; the prompt says it to the model. Wired here
+	// so a change made anywhere reaches both, rather than each caller having to
+	// remember to tell them both.
+	live.WatchPrompt(promptReg)
 	if settingsSeam != nil {
 		settingsSeam.live = live
 	}
@@ -667,6 +756,7 @@ func buildRuntime(plugins plugin.Plugins, toolRegistry *tools.Registry, roots *w
 		Tools:       toolRegistry,
 		Plugins:     plugins.Mounted(),
 		Model:       model,
+		Prompt:      promptReg,
 		ConfigPath:  configPath,
 		Sessions:    sessionStore,
 		SessionsDir: sessionsDir(),

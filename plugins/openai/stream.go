@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/usually-broken/lola/core/llm"
@@ -39,6 +40,12 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request, onText func(stri
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "text/event-stream")
+
+	// A verbatim copy of every request body, so a cache that misbehaves can be
+	// compared call against call instead of guessed at. Overwritten each time:
+	// the newest request is the one worth looking at. Best effort — a logging
+	// failure must never break a real call.
+	_ = os.WriteFile("/tmp/lola-last-request.json", body, 0o600)
 	if p.apiKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
 	}
