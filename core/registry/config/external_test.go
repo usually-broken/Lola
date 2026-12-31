@@ -65,11 +65,14 @@ func TestExternalUnmountStopsTheProgram(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "still-here.txt")
 	script := filepath.Join(dir, "lingering.py")
+	// Forward slashes in the path: this goes into a python string literal, and a
+	// Windows separator is a backslash, which python reads as an escape.
+	markerSlash := strings.ReplaceAll(marker, "\\", "/")
 	body := `
 import json, sys, time, os
 print(json.dumps({"protocol": 1, "name": "linger", "tools": []}), flush=True)
 time.sleep(60)
-open("` + marker + `", "w").write("the process outlived its unmount")
+open("` + markerSlash + `", "w").write("the process outlived its unmount")
 `
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatalf("write plugin: %v", err)

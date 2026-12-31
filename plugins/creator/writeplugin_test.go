@@ -69,7 +69,9 @@ func TestWritePluginWritesAndRecords(t *testing.T) {
 		t.Fatalf("name = %q", entry.Name)
 	}
 	joined := entry.Command + " " + strings.Join(entry.Args, " ")
-	if !strings.Contains(joined, source) {
+	// The path is quoted and, on Windows, uses forward slashes — so compare
+	// against the file's name, and make sure the placeholder itself is gone.
+	if strings.Contains(joined, "{path}") || !strings.Contains(joined, filepath.Base(source)) {
 		t.Fatalf("the recorded command does not mention the file: %s", joined)
 	}
 }
