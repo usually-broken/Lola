@@ -552,7 +552,7 @@ func (p *Plugin) run(ctx context.Context, provider llm.Provider, model, task str
 		// The cap counts tool rounds, not steps. Reaching it is not a failure:
 		// the loop goes round once more with no tools offered, so the model
 		// has to say something with what it has instead of stopping dead.
-		if p.toolCap > 0 && step >= p.toolCap {
+		if p.toolCap > 0 && step > p.toolCap {
 			if p.OnSay != nil {
 				p.OnSay("Tool cap reached — wrapping up without tools.")
 			}
