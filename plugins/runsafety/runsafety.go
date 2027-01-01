@@ -55,21 +55,33 @@ func (p *Plugin) About() plugin.About {
 	}
 }
 
-// Setup offers the pane and the chip and puts the kept cap back into force.
-func (p *Plugin) Setup() (func() error, error) {
-	// A cap chosen last time is put back before anybody gets to press anything:
-	// the reason the number kept dropping to nought was that it only ever lived
-	// on the agent in memory, and a restart handed it a fresh zero.
-	if p.tree != nil {
-		if keeper, ok := plugin.Find[plugin.Keeper](p.tree); ok {
-			if kept, found := keeper.Get(capScope, capKey); found {
-				if n, err := strconv.Atoi(strings.TrimSpace(kept)); err == nil && n >= 0 {
-					p.setCap(n)
-				}
-			}
-		}
+// Restore puts the kept cap back into force.
+//
+// Called after the tree is built, not during Setup: while the tree is being
+// built its own registry is not reachable yet, so a plugin asking it for the
+// keeper during Setup finds nothing and the read silently does nothing. The
+// settings seam is handed its keeper after the build for exactly this reason.
+func (p *Plugin) Restore() {
+	if p.tree == nil {
+		return
 	}
+	keeper, ok := plugin.Find[plugin.Keeper](p.tree)
+	if !ok {
+		return
+	}
+	kept, found := keeper.Get(capScope, capKey)
+	if !found {
+		return
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(kept))
+	if err != nil || n < 0 {
+		return
+	}
+	_ = p.setCap(n)
+}
 
+// Setup offers the pane and the chip.
+func (p *Plugin) Setup() (func() error, error) {
 	if p.panes != nil {
 		p.panes.Add(plugin.Pane{Slot: "settings", Title: paneTitle, Order: 30, Body: paneBody(p.cap())})
 	}
@@ -79,6 +91,12 @@ func (p *Plugin) Setup() (func() error, error) {
 			return nil, err
 		}
 		if err := p.routes.Handle(StopPath, func(w http.ResponseWriter, r *http.Request) { p.stopRoute(w, r) }); err != nil {
+			return nil, err
+		}
+		if err := p.routes.Handle(ScriptPath, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte(paneScript))
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -117,7 +135,8 @@ func paneBody(cap int) string {
   <p class="intro">How many tool rounds one run may go through before it wraps up with words. Zero means no cap.</p>
   <input id="toolCapInput" type="number" min="0" value="` + strconv.Itoa(cap) + `" inputmode="numeric">
   <button onclick="fetch('` + CapPath + `',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cap:parseInt(document.getElementById('toolCapInput').value||'0')})}).then(r=>r.json()).then(j=>{document.getElementById('toolCapNote').textContent='cap set to '+j.cap})">Save</button>
-  <span id="toolCapNote"></span>`
+  <span id="toolCapNote"></span>
+  <script src="` + ScriptPath + `"></script>`
 }
 
 // CapPath is where the cap is read and set.
@@ -125,6 +144,10 @@ const CapPath = "/api/toolcap"
 
 // StopPath stops the running task.
 const StopPath = "/api/stop"
+
+// ScriptPath is the pane's script. The page loads it from src, because markup it
+// inserts is inert and would never run an inline script.
+const ScriptPath = "/api/run-safety.js"
 
 // agent is the part of the loop this plugin needs.
 type agent interface {
@@ -175,3 +198,15 @@ func (p *Plugin) remember(n int) error {
 }
 
 var _ core.Plugin = (*Plugin)(nil)
+
+// paneScript fills the box with the cap in force when the pane opens. The number
+// was written into the markup at setup, which is before the kept cap is read
+// back — so the box said 0 while the loop was on 3.
+const paneScript = `(async function () {
+  const box = document.getElementById('toolCapInput');
+  if (!box) return;
+  try {
+    const cap = await (await fetch('` + CapPath + `')).json();
+    box.value = cap.cap;
+  } catch {}
+})();`
