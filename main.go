@@ -424,6 +424,19 @@ func main() {
 		log.Fatalf("failed to build tree: %v", err)
 	}
 	control.reg = tree
+
+	// Plugins that read something back from the keeper can only do it now: while
+	// the tree was being built its registry was not reachable yet, so asking it
+	// for a keeper during Setup found nothing. Named by capability rather than
+	// by plugin, so main still does not know which plugin this is.
+	for _, name := range tree.Names() {
+		if p, ok := tree.Get(name); ok {
+			if r, ok := p.(interface{ Restore() }); ok {
+				r.Restore()
+			}
+		}
+	}
+
 	defer func() {
 		if err := tree.Unmount(); err != nil {
 			log.Printf("failed to unmount tree: %v", err)

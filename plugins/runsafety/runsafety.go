@@ -55,21 +55,33 @@ func (p *Plugin) About() plugin.About {
 	}
 }
 
-// Setup offers the pane and the chip and puts the kept cap back into force.
-func (p *Plugin) Setup() (func() error, error) {
-	// A cap chosen last time is put back before anybody gets to press anything:
-	// the reason the number kept dropping to nought was that it only ever lived
-	// on the agent in memory, and a restart handed it a fresh zero.
-	if p.tree != nil {
-		if keeper, ok := plugin.Find[plugin.Keeper](p.tree); ok {
-			if kept, found := keeper.Get(capScope, capKey); found {
-				if n, err := strconv.Atoi(strings.TrimSpace(kept)); err == nil && n >= 0 {
-					p.setCap(n)
-				}
-			}
-		}
+// Restore puts the kept cap back into force.
+//
+// Called after the tree is built, not during Setup: while the tree is being
+// built its own registry is not reachable yet, so a plugin asking it for the
+// keeper during Setup finds nothing and the read silently does nothing. The
+// settings seam is handed its keeper after the build for exactly this reason.
+func (p *Plugin) Restore() {
+	if p.tree == nil {
+		return
 	}
+	keeper, ok := plugin.Find[plugin.Keeper](p.tree)
+	if !ok {
+		return
+	}
+	kept, found := keeper.Get(capScope, capKey)
+	if !found {
+		return
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(kept))
+	if err != nil || n < 0 {
+		return
+	}
+	_ = p.setCap(n)
+}
 
+// Setup offers the pane and the chip.
+func (p *Plugin) Setup() (func() error, error) {
 	if p.panes != nil {
 		p.panes.Add(plugin.Pane{Slot: "settings", Title: paneTitle, Order: 30, Body: paneBody(p.cap())})
 	}
