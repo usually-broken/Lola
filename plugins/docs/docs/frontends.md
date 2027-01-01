@@ -1,8 +1,8 @@
 # Frontends
 
 A frontend is a plugin that drives the harness. It is not a screen necessarily:
-the web page is one, the terminal interface is one, and something that answers an
-iMessage or takes an HTTP request is one too.
+the web page is one, the terminal interface is one, and something that answers a
+message from somewhere else or takes an HTTP request is one too.
 
 The seam is two methods. `Frontend()` returns the thing that runs, and that thing
 has `Run(ctx, rt)`, which blocks until the context is cancelled.
@@ -35,12 +35,12 @@ refuse-all default in place, which is the safe direction.
 
 Two shapes exist:
 
-- **Wait for the answer.** The page does this, and so does iMessage: the question
-  is put, and the run blocks until it is answered. iMessage can do it because it
-  can push a message out mid-run.
-- **Refuse, and be asked again.** The gateway does this, because an HTTP request
-  either returns with words or hangs — a question held inside it is invisible to
-  whoever is typing.
+- **Wait for the answer.** The page does this: the question is put, and the run
+  blocks until it is answered. A frontend that can push a message out mid-run can
+  do the same.
+- **Refuse, and be asked again.** A frontend whose only channel is the request
+  itself has to do this, because a question held inside it is invisible to whoever
+  is typing — the request either returns with words or hangs.
 
 The first is the better experience and the second is what is available when the
 only channel is the request itself.
@@ -49,6 +49,5 @@ only channel is the request itself.
 
 Every frontend keeps the conversation in memory as well as on disk. Two
 frontends running at once will drift apart unless the one answering re-reads the
-session first — which is what the iMessage frontend does before each message.
-Without that, it answers from whatever it saw when it started, and everything
-said elsewhere is invisible to it.
+session first, before each message. Without that, it answers from whatever it saw
+when it started, and everything said elsewhere is invisible to it.

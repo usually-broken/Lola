@@ -52,6 +52,10 @@ until what's left is exactly what you want. Turn more on when you need them.
 
 That's not a settings menu. That's the product.
 
+And a plugin does not have to be compiled into the binary. It can be a separate program in
+any language, talking JSON over its own stdin and stdout — and Lola can write one itself,
+test it, and mount it, without a compiler and without a restart.
+
 ## Source
 
 ```sh
