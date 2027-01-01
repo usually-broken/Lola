@@ -78,6 +78,7 @@ plugins:
   - keep
   - tui
   - web
+  - run_safety
 
 # Where model calls go. The first entry is the one the harness starts on.
 #

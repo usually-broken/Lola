@@ -103,29 +103,10 @@ func (p *Plugin) About() plugin.About {
 	}
 }
 
-// toolCapPane is the settings section for the cap. It posts to the web
-// frontend's /api/toolcap, which is the same value the loop reads — one knob,
-// drawn where the person can reach it.
-const paneTitleLoop = "Run safety"
-
-const toolCapPane = `  <h2>Run safety</h2>
-  <p>How many tool rounds one run may go through before it wraps up with words.
-     Zero means no cap.</p>
-  <input id="toolCapInput" type="number" min="0" value="0" inputmode="numeric">
-  <button onclick="fetch('/api/toolcap',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cap:parseInt(document.getElementById('toolCapInput').value||'0')})}).then(r=>r.json()).then(j=>{document.getElementById('toolCapNote').textContent='cap set to '+j.cap})">Save</button>
-  <span id="toolCapNote"></span>`
-
-// Setup offers the pane and gives it back when unmounted.
+// Setup offers nothing now: the Run safety pane belonged here and moved to a
+// plugin of its own, so stopping a run and capping it has one owner.
 func (p *Plugin) Setup() (func() error, error) {
-	if p.panes != nil {
-		p.panes.Add(plugin.Pane{Slot: "settings", Title: paneTitleLoop, Order: 30, Body: toolCapPane})
-	}
-	return func() error {
-		if p.panes != nil {
-			p.panes.Remove(paneTitleLoop)
-		}
-		return nil
-	}, nil
+	return func() error { return nil }, nil
 }
 
 // toolDefs builds the tool list the model is shown from the registry.

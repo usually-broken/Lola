@@ -232,8 +232,6 @@ func (u *ui) Run(ctx context.Context, rt frontend.Runtime) error {
 	mux.HandleFunc("/api/providers/add", u.providersAdd)
 	mux.HandleFunc("/api/providers/remove", u.providersRemove)
 	mux.HandleFunc("/api/approve", u.approve)
-	mux.HandleFunc("/api/stop", u.stopRun)
-	mux.HandleFunc("/api/toolcap", u.toolCapGet)
 	mux.HandleFunc("/api/history", u.history)
 	mux.HandleFunc("/api/commands", u.commandsList)
 
@@ -620,59 +618,6 @@ type commandInfo struct {
 func writeJSONHelper(w http.ResponseWriter, status int, body map[string]any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(body)
-}
-
-// stopRun asks the running task to stop: the tool call in flight is declined,
-// so the model writes its closing words instead of being cut mid-sentence.
-func (u *ui) stopRun(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "web: POST only", http.StatusMethodNotAllowed)
-		return
-	}
-	u.mu.Lock()
-	busy := u.busy
-	u.mu.Unlock()
-	if !busy {
-		writeJSONHelper(w, http.StatusOK, map[string]any{"wasRunning": false})
-		return
-	}
-	if s, ok := u.rt.Agent.(interface{ Stop() }); ok {
-		s.Stop()
-		writeJSONHelper(w, http.StatusOK, map[string]any{"wasRunning": true})
-		return
-	}
-	http.Error(w, "web: this agent cannot be stopped", http.StatusNotImplemented)
-}
-
-// toolCapGet reports the cap in force, and sets it when a new one arrives.
-func (u *ui) toolCapGet(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		if s, ok := u.rt.Agent.(interface{ ToolCap() int }); ok {
-			writeJSONHelper(w, http.StatusOK, map[string]any{"cap": s.ToolCap()})
-			return
-		}
-		writeJSONHelper(w, http.StatusOK, map[string]any{"cap": 0})
-	case http.MethodPost:
-		var in struct {
-			Cap int `json:"cap"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			http.Error(w, "web: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		if in.Cap < 0 {
-			in.Cap = 0
-		}
-		if s, ok := u.rt.Agent.(interface{ SetToolCap(int) }); ok {
-			s.SetToolCap(in.Cap)
-			writeJSONHelper(w, http.StatusOK, map[string]any{"cap": in.Cap})
-			return
-		}
-		http.Error(w, "web: this agent cannot cap tools", http.StatusNotImplemented)
-	default:
-		http.Error(w, "web: GET or POST", http.StatusMethodNotAllowed)
-	}
 }
 
 // commandsList reports what the interface can do, so the page can show it
