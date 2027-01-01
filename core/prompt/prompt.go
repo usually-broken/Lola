@@ -40,12 +40,45 @@ type Part struct {
 	// About is one line for a screen, so a person can see why something is in
 	// their prompt rather than having to read the harness.
 	About string `json:"about,omitempty"`
+
+	// Tail puts this part at the end of the request, beside the task, instead of
+	// in the system message at the front.
+	//
+	// It is for parts whose text changes while everything else stays the same.
+	// The front of the request is what a provider caches: a clock at position 0
+	// changes every minute and so the cache never hits, which is a real cost per
+	// turn for a fact that only has to be true when the task is sent.
+	Tail bool `json:"tail,omitempty"`
 }
 
 // Registry is the set of parts currently contributing.
 type Registry struct {
 	mu    sync.Mutex
 	parts map[string]Part
+
+	// model is the model tasks are currently run against. It lives here because
+	// the prompt is assembled here, and a part that says which model is running
+	// has to read the same value the run will use rather than a copy that can go
+	// stale.
+	model string
+}
+
+// SetModel records the model in use. Called when the choice changes, so a part
+// that reports it never lags behind.
+func (r *Registry) SetModel(name string) {
+	r.mu.Lock()
+	r.model = name
+	r.mu.Unlock()
+}
+
+// Model is the model in use, or empty when nothing has been chosen yet.
+//
+// Safe to call from a live part: Parts copies the parts out and lets go of the
+// lock before any of them runs.
+func (r *Registry) Model() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.model
 }
 
 // New returns an empty registry.
@@ -102,11 +135,25 @@ func (p Part) resolved() string {
 // live text filled in.
 func (r *Registry) Parts() []Part {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 
-	out := make([]Part, 0, len(r.parts))
+	// The live functions are copied out and the lock released before any of them
+	// runs. They are somebody else's code: a part that asks the registry a
+	// question — which model is in use, say — would otherwise wait forever for a
+	// lock this function is holding while waiting for it.
+	parts := make([]Part, 0, len(r.parts))
 	for _, part := range r.parts {
+		parts = append(parts, part)
+	}
+	r.mu.Unlock()
+
+	out := make([]Part, 0, len(parts))
+	for _, part := range parts {
 		part.Text = part.resolved()
+		// Live is cleared once it has been answered. It used to be left set,
+		// which made Text call resolved() a second time on the same part — a
+		// quiet double call per assembly that cost a round trip down a pipe for
+		// any part whose answer came from somewhere else.
+		part.Live = nil
 		out = append(out, part)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -128,6 +175,30 @@ func (r *Registry) Text() string {
 
 	lines := make([]string, 0, len(parts))
 	for _, part := range parts {
+		if part.Tail {
+			continue // goes beside the task, not in the system message
+		}
+		if text := part.resolved(); text != "" {
+			lines = append(lines, text)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n\n")
+}
+
+// Tail is the parts that belong at the end of the request rather than in the
+// system message: text that changes every turn, so putting it at the front
+// would stop the provider caching the prompt.
+func (r *Registry) Tail() string {
+	parts := r.Parts()
+
+	lines := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if !part.Tail {
+			continue
+		}
 		if text := part.resolved(); text != "" {
 			lines = append(lines, text)
 		}

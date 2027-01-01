@@ -277,6 +277,13 @@ func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 		return Deny
 	}
 
+	// The dangerous list is the last thing to go, and it goes last: a command
+	// that deletes or overwrites asks in every mode, open included. Open means
+	// nothing else stops to ask — not that rm -rf runs with nobody watching.
+	if toolName == "run_shell" && r.isDangerous(stringField(args, "command")) {
+		return Ask
+	}
+
 	if mode == ModeOpen {
 		return Allow
 	}
@@ -309,9 +316,6 @@ func (r *Rules) Check(toolName string, args json.RawMessage) Decision {
 		return Allow
 
 	case "run_shell":
-		if r.isDangerous(stringField(args, "command")) {
-			return Ask
-		}
 		return Allow
 	}
 
@@ -484,6 +488,19 @@ func (g *Gate) currentApprover() Approver {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	return g.Approver
+}
+
+// Ask puts a plain question to the person and reports whether they said yes.
+//
+// This is the plugin-facing half of the approver: a plugin that is about to do
+// something it cannot undo describes it here, and gets the same yes or no a
+// gated shell command would. Nobody there to answer means no.
+func (g *Gate) Ask(ctx context.Context, question string) bool {
+	approver := g.currentApprover()
+	if approver == nil {
+		return false
+	}
+	return approver.Approve(ctx, question) == Approved
 }
 
 // Check implements the tools registry's gate.

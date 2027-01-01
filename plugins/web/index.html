@@ -435,6 +435,15 @@ body {
   white-space: nowrap;
 }
 
+/* The marker above the oldest drawn message. Only ever seen while scrolling up
+   through a long conversation. */
+.more-above {
+  font-size: 0.72em;
+  opacity: 0.45;
+  text-align: center;
+  padding: 6px 0;
+}
+
 .compact-line {
   display: flex;
   align-items: center;
@@ -482,6 +491,21 @@ body {
 }
 
 .step b { color: var(--accent); font-weight: 600; }
+
+/* A note about the conversation itself, not about anybody's words: a section of
+   it standing for something else, or the model changing. Centred and quiet, so it
+   reads as a signpost between messages rather than as one of them. */
+.note {
+  align-self: center;
+  max-width: 92%;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--muted);
+  text-align: center;
+  padding: 2px 10px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
 
 .err {
   border-left: 3px solid var(--danger);
@@ -1241,6 +1265,16 @@ function markdown(text) {
   }
 }
 
+// isInstruction reports whether this system message is the standing instruction at
+// the front of a conversation rather than a note about it.
+//
+// It is the whole brief, thousands of characters; a note is a line. Length alone
+// is the reliable test here, because the instruction is not always first in a
+// resumed conversation.
+function isInstruction(m) {
+  return (m.text || '').length > 400;
+}
+
 function add(cls, text, tool) {
   const empty = document.getElementById('empty');
   if (empty) empty.remove();
@@ -1318,7 +1352,7 @@ stream.onmessage = (e) => {
     case 'user':     add('msg you', ev.text); break;
     case 'say':      add('msg lola', ev.text); break;
     case 'partial':  appendPartial(ev.text); break;
-    case 'step':     keepPartial(); add('step', '', ev.tool); break;
+    case 'step':     keepPartial(); add('step', '', ev.text || ev.tool); break;
     // A plugin somewhere in the tree has said something about its own work.
     // Drawn the quiet way a step is drawn: it is narration, not the model.
     case 'note':     add('step', ev.text); break;
@@ -1578,9 +1612,22 @@ function addTiming(timing) {
   lines.appendChild(row);
 }
 
+// How much of a conversation is drawn at once. A long session is megabytes of
+// JSON and thousands of bubbles: the page used to fetch and build all of it to
+// show the last screen, and locked up doing it. So the tail is asked for, and
+// the rest arrives a chunk at a time as the person scrolls up.
+const HISTORY_CHUNK = 120;
+let historyTotal = 0;   // how many messages the conversation holds
+let historyFrom = 0;    // index of the oldest message currently drawn
+let historyMsgs = [];   // fetched so far, oldest first
+
 async function loadHistory() {
   try {
-    const msgs = await (await fetch('/api/history')).json();
+    const res = await fetch('/api/history?limit=' + HISTORY_CHUNK);
+    const msgs = await res.json();
+    historyTotal = parseInt(res.headers.get('X-Total-Messages') || '0', 10) || msgs.length;
+    historyFrom = Math.max(0, historyTotal - msgs.length);
+    historyMsgs = msgs;
     lines.innerHTML = '';
     // A new conversation means the running numbers start again.
     document.dispatchEvent(new CustomEvent('lola:history'));
@@ -1588,6 +1635,14 @@ async function loadHistory() {
       lines.appendChild(emptyState());
       return;
     }
+    drawHistory(msgs);
+  } catch { /* leave it */ }
+}
+
+// drawHistory renders what it was given, and puts a marker above it when there
+// is more conversation before it.
+function drawHistory(msgs) {
+  try {
     const measured = [];
     let context = 0;
     for (const m of msgs) {
@@ -1624,6 +1679,15 @@ async function loadHistory() {
       }
       if (m.role === 'user') {
         add('msg you', m.text);
+      } else if (m.role === 'system') {
+        // A note about the conversation itself: a summary standing in for older
+        // messages, or the model changing under it. Not something either person
+        // said, so it is drawn as a quiet line rather than as a message.
+        //
+        // The first system message is the instruction the harness gives the model,
+        // not a note about the conversation, and it is not shown: it is thousands
+        // of words of housekeeping addressed to the model, not to the person.
+        if (m.text && !isInstruction(m)) add('note', m.text);
       } else if (m.role === 'assistant') {
         // What it said is a message; the call it made is a line under it.
         if (m.text) add('msg lola', m.text);
@@ -1644,10 +1708,53 @@ async function loadHistory() {
     // After the loop, when the last count has been seen.
     drawContext(context);
 
+    // More conversation above this chunk: mark it and watch for it scrolling
+    // into view.
+    if (historyFrom > 0) {
+      const more = document.createElement('div');
+      more.className = 'more-above';
+      more.id = 'moreAbove';
+      more.textContent = 'loading earlier messages…';
+      lines.insertBefore(more, lines.firstChild);
+      watchMore();
+    }
+
     // Said after the transcript exists: anything decorating it has to run now, not
     // before the page has drawn it, or the decoration is wiped by the draw.
     document.dispatchEvent(new CustomEvent('lola:history-drawn'));
   } catch { /* leave it */ }
+}
+
+// watchMore draws the next chunk up when the marker comes into view, and holds
+// the scroll position so the view does not jump.
+function watchMore() {
+  const more = document.getElementById('moreAbove');
+  if (!more || !('IntersectionObserver' in window)) return;
+
+  const io = new IntersectionObserver(async (entries) => {
+    if (!entries.some(e => e.isIntersecting)) return;
+    io.disconnect();
+
+    try {
+      const res = await fetch('/api/history?limit=' + HISTORY_CHUNK + '&before=' + historyFrom);
+      const older = await res.json();
+      if (!older.length) return;
+
+      historyFrom = Math.max(0, historyFrom - older.length);
+      historyMsgs = older.concat(historyMsgs);
+
+      const keep = transcript.scrollTop;
+      const heightBefore = transcript.scrollHeight;
+
+      // Redraw with the older messages above, then put the scroll back so the
+      // reading position does not move.
+      lines.innerHTML = '';
+      drawHistory(historyMsgs);
+      transcript.scrollTop = keep + (transcript.scrollHeight - heightBefore);
+    } catch { /* leave it */ }
+  }, { root: transcript, rootMargin: '200px' });
+
+  io.observe(more);
 }
 
 stream.onerror = () => { /* EventSource reconnects on its own */ };
@@ -2061,6 +2168,11 @@ document.getElementById('newBtn').addEventListener('click', async () => {
   if (field) field.focus();
 });
 document.getElementById('settingsBtn').addEventListener('click', () => openSettings());
+
+// /settings is the same page opened straight to its settings screen, so it can
+// be shown on its own — a phone web view has no room for an overlay on top of
+// the chat.
+
 document.getElementById('setSave').addEventListener('click', saveSettings);
 document.getElementById('setClose').addEventListener('click', () => { sheet.hidden = true; });
 

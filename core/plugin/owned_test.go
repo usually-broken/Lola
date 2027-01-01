@@ -56,3 +56,7 @@ func TestReadingIsNotFilteredByWhoIsAsking(t *testing.T) {
 		t.Fatalf("got %d contributions, want the one already there", len(got))
 	}
 }
+
+// Remove satisfies the contributions seam; these tests are about ownership on
+// the way in, not taking things back.
+func (c *collected) Remove(string) {}

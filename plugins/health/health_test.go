@@ -21,7 +21,9 @@ func (t *tree) Available() []string { return nil }
 func (t *tree) Get(string) (core.Plugin, bool) {
 	return nil, false
 }
-func (t *tree) Mount(string) error   { return nil }
+func (t *tree) Mount(string) error                                    { return nil }
+func (t *tree) AddExternal(name, command string, args []string) error { return nil }
+
 func (t *tree) Unmount(string) error { return nil }
 
 // The plugin offers its path when something can serve it, and the path answers
@@ -152,3 +154,6 @@ func TestNowhereToDrawIsNotAnError(t *testing.T) {
 		t.Fatalf("a tree with no interface was treated as a failure: %v", err)
 	}
 }
+
+// Remove satisfies the contributions seam; these tests do not unmount.
+func (p *page) Remove(string) {}

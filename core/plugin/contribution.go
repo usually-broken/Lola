@@ -104,4 +104,9 @@ type Contributions interface {
 	// All lists what has been offered, in the order it was offered, which for
 	// plugins is mount order.
 	All() []Contribution
+
+	// Remove takes back everything a plugin offered, by the owner named on the
+	// contribution. Called when it unmounts, so the interface stops offering
+	// something that is no longer there.
+	Remove(owner string)
 }
