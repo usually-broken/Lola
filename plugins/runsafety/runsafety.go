@@ -93,6 +93,12 @@ func (p *Plugin) Setup() (func() error, error) {
 		if err := p.routes.Handle(StopPath, func(w http.ResponseWriter, r *http.Request) { p.stopRoute(w, r) }); err != nil {
 			return nil, err
 		}
+		if err := p.routes.Handle(ScriptPath, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write([]byte(paneScript))
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	if p.out != nil {
@@ -129,7 +135,8 @@ func paneBody(cap int) string {
   <p class="intro">How many tool rounds one run may go through before it wraps up with words. Zero means no cap.</p>
   <input id="toolCapInput" type="number" min="0" value="` + strconv.Itoa(cap) + `" inputmode="numeric">
   <button onclick="fetch('` + CapPath + `',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cap:parseInt(document.getElementById('toolCapInput').value||'0')})}).then(r=>r.json()).then(j=>{document.getElementById('toolCapNote').textContent='cap set to '+j.cap})">Save</button>
-  <span id="toolCapNote"></span>`
+  <span id="toolCapNote"></span>
+  <script src="` + ScriptPath + `"></script>`
 }
 
 // CapPath is where the cap is read and set.
@@ -137,6 +144,10 @@ const CapPath = "/api/toolcap"
 
 // StopPath stops the running task.
 const StopPath = "/api/stop"
+
+// ScriptPath is the pane's script. The page loads it from src, because markup it
+// inserts is inert and would never run an inline script.
+const ScriptPath = "/api/run-safety.js"
 
 // agent is the part of the loop this plugin needs.
 type agent interface {
@@ -187,3 +198,15 @@ func (p *Plugin) remember(n int) error {
 }
 
 var _ core.Plugin = (*Plugin)(nil)
+
+// paneScript fills the box with the cap in force when the pane opens. The number
+// was written into the markup at setup, which is before the kept cap is read
+// back — so the box said 0 while the loop was on 3.
+const paneScript = `(async function () {
+  const box = document.getElementById('toolCapInput');
+  if (!box) return;
+  try {
+    const cap = await (await fetch('` + CapPath + `')).json();
+    box.value = cap.cap;
+  } catch {}
+})();`
