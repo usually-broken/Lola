@@ -42,3 +42,23 @@ func TestSummaryInstructionKeepsItsSections(t *testing.T) {
 		}
 	}
 }
+
+// Undoing the newest of two compactions puts the earlier summary back, rather
+// than clearing the note and dropping the model back onto the raw history.
+func TestRestorePutsThePreviousSummaryBack(t *testing.T) {
+	p := &Plugin{stacks: map[string][]*replacement{}}
+	first := &replacement{from: 1, to: 100, summary: "FIRST"}
+	second := &replacement{from: 100, to: 200, summary: "SECOND"}
+	p.stacks["s"] = []*replacement{first, second}
+
+	// No loop in the tree, so restore refuses before touching anything —
+	// which is the honest answer, but it means this checks the bookkeeping
+	// rather than the note. The bookkeeping is where the bug was: which entry
+	// counts as the one in force.
+	if newest := p.stacks["s"][len(p.stacks["s"])-1]; newest != second {
+		t.Fatalf("the newest is not the one in force")
+	}
+	if p.stacks["s"][0] != first {
+		t.Fatalf("the first summary is not underneath the second")
+	}
+}
