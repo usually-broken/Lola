@@ -706,23 +706,6 @@ select.chip:hover { color: var(--ink); background: var(--panel); border-color: v
 
 /* The row along the bottom of the card, where the controls live: the model and
    the provider are switchable here rather than only behind a settings screen. */
-#stopBtn {
-  display: none;              /* shown while a run is busy, hidden when not */
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 15px;
-  border: none;
-  background: var(--accent);
-  color: #fff;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  flex: none;
-  margin-inline-end: 8px;
-}
-#stopBtn.on { display: inline-block; }
-#stopBtn:active { transform: scale(0.92); }
-
 #composer .tools {
   display: flex;
   align-items: center;
@@ -1209,7 +1192,6 @@ button:disabled { opacity: 0.5; cursor: default; }
       <!-- The composer is a plugin's, not the page's. The page keeps the place
            and the socket; what sending means belongs to something else. -->
       <span data-place="composer"></span>
-      <button id="stopBtn" title="Stop politely — the current tool call is declined and the model wraps up">Stop</button>
     </footer>
   </main>
 
@@ -1346,16 +1328,8 @@ function emptyState() {
   return hero;
 }
 
-const stopBtn = document.getElementById('stopBtn');
-stopBtn.addEventListener('click', async () => {
-  stopBtn.disabled = true;
-  await fetch('/api/stop', { method: 'POST' }).catch(() => {});
-  stopBtn.disabled = false;
-});
-
 function setBusy(state) {
   busy = state;
-  if (stopBtn) stopBtn.classList.toggle('on', state);
   sendBtn.disabled = state;
   sendBtn.textContent = state ? '…' : '↑';
 

@@ -38,6 +38,7 @@ import (
 	_ "github.com/usually-broken/lola/plugins/promptpersona"
 	_ "github.com/usually-broken/lola/plugins/promptpretool"
 	_ "github.com/usually-broken/lola/plugins/readfile"
+	_ "github.com/usually-broken/lola/plugins/runsafety"
 	_ "github.com/usually-broken/lola/plugins/runshell"
 	_ "github.com/usually-broken/lola/plugins/sessionlist"
 	_ "github.com/usually-broken/lola/plugins/sessions"
